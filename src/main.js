@@ -33,33 +33,58 @@ import { createCoasterRiders } from "./coasterRiders.js";
 import { bindCoasterUpgrades } from "./coasterUpgrades.js";
 import { bindCoasterSky } from "./coasterSky.js";
 import { buildAvatar, createPreview } from "./avatar.js";
+import { CLOTHES, clothesById, CLOTHES_SLOTS, defaultClothes, drawClothesPicture } from "./clothes.js";
 import { COSTUMES, costumeById } from "./costumes.js";
 import { createCourse, LAVA_Y, PADS_PER_LEVEL } from "./course.js";
 import { BOSS_LEVEL, createEscape, KILLER_LEVEL, LAVA_LEVEL, SODA_PRICE, SODA_SPEED, VENDING_LEVEL } from "./escape.js";
-import { drawFace, FACES } from "./faces.js";
+import { drawFace, faceImageReady, FACES, onFaceImageLoad } from "./faces.js";
 import { BUBBLE_LIFT, createBubble } from "./figure.js";
 import { DANCES } from "./dances.js";
 import { createGuideArrow } from "./guide.js";
+import { createAvatarPictures } from "./avatarPictures.js";
+import { createHairPictures } from "./hairPictures.js";
 import { createHalloween } from "./halloween.js";
 import { createThanksgiving } from "./thanksgiving.js";
 import { createChristmas } from "./christmas.js";
 import { createValentines } from "./valentines.js";
 import { applyTranslations, t } from "./i18n.js";
 import { createTutorial } from "./tutorial.js";
+import { handPicture } from "./handPictures.js";
+import { necklacePicture } from "./necklacePictures.js";
+import { shapePicture } from "./shapePictures.js";
 import {
   AGES,
   BODIES,
   defaultHair,
   HAIR_STYLES,
   HAIR_SWATCHES,
+  HANDS,
   HELD_FOODS,
   loadLook,
+  NECKLACES,
+  necklaceStyle,
   PRESETS,
   saveLook,
+  SHAPES,
   SKIN_SWATCHES,
 } from "./look.js";
 import { courseClock, courseDay, courseSeed, createOnline } from "./online.js";
-import { OUTFITS, PRISONER_OUTFIT } from "./outfits.js";
+import { drawShoePicture, shoeFor } from "./shoes.js";
+import {
+  cleanOutfitParts,
+  CUSTOM_OUTFIT,
+  drawOutfitPicture,
+  FABRIC_COLORS,
+  FABRIC_PATTERNS,
+  fabricPattern,
+  OUTFIT_PARTS,
+  outfitFor,
+  OUTFITS,
+  paintOverlay,
+  paintPattern,
+  pictureFill,
+  PRISONER_OUTFIT,
+} from "./outfits.js";
 import { SONGS } from "./songs.js";
 import { smoothstep } from "./geometry.js";
 import { createPlayer, FOOT_OFFSET, STAIR_RUN } from "./player.js";
@@ -144,6 +169,8 @@ const SEASONAL_THEMES = { valentines: MONTH === 1, halloween: MONTH === 9, thank
 
 const look = loadLook();
 const wallet = loadWallet(look, coins, loadBest());
+const hairPictures = createHairPictures();
+const avatarPictures = createAvatarPictures();
 showCoins();
 let publishLook = () => {};
 const ui = {
@@ -478,6 +505,24 @@ async function bootGame() {
       player.respawn(spot.position, spot.heading);
     },
     camera: () => player.camera,
+    player: {
+      tryFace(face) {
+        avatar.apply({ ...look, face });
+      },
+      saveFace(face) {
+        look.face = face;
+        saveLook(look);
+        avatar.apply(look);
+      },
+      clearFace() {
+        avatar.apply(look);
+      },
+      setHeld(id) {
+        look.held = id;
+        saveLook(look);
+        avatar.apply(look);
+      },
+    },
   });
   bindCityTime(city, graphics);
   const swimFx = createSwimFx(scene, { audio, quality: () => look.quality });
@@ -486,6 +531,7 @@ async function bootGame() {
     city.leave();
     swimFx.clear();
     audio.setEngine(0);
+    audio.setDrip(0);
     nextToast = null;
   };
   // In the prison you wear stripes (or your police uniform, with "Play as police" on). Only the avatar
@@ -602,6 +648,9 @@ async function bootGame() {
   // Set while a long fall off the course plays out: seconds left and the height it started from.
   let plunge = null;
   let airTime = 0;
+  // Zoomed into your head: your own meshes leave the follow camera's layers (they still cast shadows).
+  const eye = new Vector3();
+  let selfHidden = false;
   const guide = createGuideArrow(scene);
   const pop = createLavaPop(scene, avatar);
   const coinPop = createCoinPop(scene, player.camera);
@@ -1071,7 +1120,7 @@ async function bootGame() {
       z: frame.foot.z,
       sink: standing ? standing.sink : 0,
       facing: frame.facing,
-      faceAngle: Math.atan2(player.camera.position.x - frame.foot.x, player.camera.position.z - frame.foot.z),
+      faceAngle: player.inHead ? undefined : Math.atan2(player.camera.position.x - frame.foot.x, player.camera.position.z - frame.foot.z),
       airborne: coasterRide || liftRide || towerMove?.carry || cityRide ? false : frame.airborne,
       trick: frame.trick,
       trickP: frame.trickP,
@@ -1084,10 +1133,15 @@ async function bootGame() {
       sitting: Boolean(coasterRide?.sitting || cityRide?.sitting),
       // Input, not speed: a moving pad or a landing slide carries the body without any steps.
       moving: coasterRide || liftRide || cityRide ? false : frame.walking,
-      stride: frame.onStair ? STAIR_RUN : 1,
-      running: frame.onStair,
+      stride: frame.onStair ? STAIR_RUN : frame.sprinting ? 1.2 : 1,
+      running: Boolean(frame.onStair || frame.sprinting),
       time: clock,
     });
+    player.lookFromHead(avatar.eye(eye));
+    if (player.inHead || selfHidden) {
+      selfHidden = player.inHead;
+      for (const mesh of avatar.root.getChildMeshes()) mesh.layerMask = selfHidden ? 0x10000000 : 0x0fffffff;
+    }
     online.sendPose(dt, {
       x: frame.foot.x,
       y: frame.foot.y,
@@ -1096,7 +1150,7 @@ async function bootGame() {
       facing: frame.facing,
       airborne: frame.airborne,
       moving: frame.walking,
-      running: frame.onStair,
+      running: Boolean(frame.onStair || frame.sprinting),
       flying: frame.flying,
       trick: frame.trick,
       trickP: frame.trickP,
@@ -1348,6 +1402,7 @@ async function bootGame() {
       else if (event.type === "ding") audio.blip("ding");
     }
     audio.setEngine((city.driving || city.engine > 0) && !holdRide ? Math.max(0.04, city.engine) : 0, city.motor);
+    audio.setDrip(city.drip);
     cityUi.tick(city.active && !ui.startOpen);
     cityV2.tick(city.active && !ui.startOpen);
     cityMap.tick(city.active && !city.away && !ui.startOpen, frame.foot, frame.facing);
@@ -1760,6 +1815,7 @@ function actionText(action) {
   if (cityText) return cityText;
   if (action === "wings") return [t("prompt.towerShop"), t("hud.shop")];
   if (action === "carIn") return [t("prompt.cityCarIn"), t("hud.drive")];
+  if (action === "garageCart") return [t("prompt.garageCart"), t("hud.drive")];
   if (action === "carOut") return [t("prompt.cityCarOut"), t("hud.getOut")];
   if (action === "homeEnter") return [t("prompt.cityHomeEnter"), t("hud.goIn")];
   if (action === "homeTour") return [t("prompt.cityHomeTour"), t("hud.tour")];
@@ -1843,6 +1899,8 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
   const presetBox = document.querySelector("#presets");
   const bodyBox = document.querySelector("#bodies");
   const ageBox = document.querySelector("#ages");
+  const shapeBox = document.querySelector("#body-shapes");
+  const handsBox = document.querySelector("#hands");
   const hairStyleBox = document.querySelector("#hair-styles");
   const danceBox = document.querySelector("#dances");
   const songBox = document.querySelector("#songs");
@@ -1852,12 +1910,35 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
   const bowButton = document.querySelector("#bow");
   const policeButton = document.querySelector("#police");
   const accessoryButtons = [
-    ["necklace", document.querySelector("#necklace"), "accessory.necklaceOn", "accessory.necklaceOff"],
     ["headband", document.querySelector("#headband"), "accessory.headbandOn", "accessory.headbandOff"],
     ["bracelet", document.querySelector("#bracelet"), "accessory.braceletOn", "accessory.braceletOff"],
   ];
+  const necklaceBox = document.querySelector("#necklaces");
   const heldBox = document.querySelector("#held");
   const qualityBox = document.querySelector("#quality");
+  const panelsBox = document.querySelector("#studio-panels");
+  const tabs = [...document.querySelectorAll("#studio-tabs [role='tab']")];
+
+  const pickTab = (tab, focus = false) => {
+    for (const other of tabs) {
+      const on = other === tab;
+      other.setAttribute("aria-selected", String(on));
+      other.tabIndex = on ? 0 : -1;
+      document.getElementById(other.getAttribute("aria-controls")).hidden = !on;
+    }
+    panelsBox.scrollTop = 0;
+    tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (focus) tab.focus();
+  };
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => pickTab(tab));
+    tab.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      pickTab(tabs[(index + step + tabs.length) % tabs.length], true);
+    });
+  });
 
   const makeButton = (className, onClick) => {
     const button = document.createElement("button");
@@ -1881,12 +1962,19 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
     const key = hairColorKey(color);
     return key !== null && !isOwned(wallet, key);
   };
+  /** Takes off the mix-and-match pieces in `slots`, so a newly picked outfit or maker piece shows. */
+  const takeOffClothes = (...slots) => {
+    look.clothes = { ...look.clothes, ...Object.fromEntries(slots.map((slot) => [slot, "none"])) };
+  };
 
   for (const preset of PRESETS) {
     const button = makeButton("chip", () => {
       if (canUse("face", preset.face)) look.face = preset.face;
       if (!colorLocked(preset.hairColor)) look.hairColor = preset.hairColor;
-      if (canUse("outfit", preset.outfit)) look.outfit = preset.outfit;
+      if (canUse("outfit", preset.outfit)) {
+        look.outfit = preset.outfit;
+        takeOffClothes("top", "bottom", "socks");
+      }
       look.skinColor = preset.skinColor;
       look.bow = preset.bow ? canUse("extra", "bow") || look.bow : false;
       if (preset.body) {
@@ -1915,7 +2003,37 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
     look.hair = defaultHair(id);
   });
   choiceRow(ageBox, AGES, "age");
-  choiceRow(hairStyleBox, HAIR_STYLES, "hair", null, "hair");
+  for (const shape of SHAPES) {
+    const button = makeButton("", () => {
+      look.shape = shape.id;
+    });
+    button.dataset.value = shape.id;
+    button.dataset.label = shape.label;
+    button.setAttribute("aria-label", shape.label);
+    button.append(shapePicture(shape.id));
+    shapeBox.append(button);
+  }
+  for (const hand of HANDS) {
+    const button = makeButton("", () => {
+      look.hands = hand.id;
+    });
+    button.dataset.value = hand.id;
+    button.dataset.label = hand.label;
+    button.setAttribute("aria-label", hand.label);
+    button.append(handPicture(hand.id));
+    handsBox.append(button);
+  }
+  for (const item of NECKLACES) {
+    const button = makeButton("", () => {
+      look.necklace = item.id === "clover" ? "clover" : item.id === "classic";
+    });
+    button.dataset.value = item.id;
+    button.dataset.label = item.label;
+    button.title = item.label;
+    button.setAttribute("aria-label", item.label);
+    button.append(necklacePicture(item.id));
+    necklaceBox.append(button);
+  }
   choiceRow(heldBox, HELD_FOODS, "held");
   choiceRow(danceBox, DANCES, "dance", (id) => preview.avatar.dance(id, true), "dance");
   choiceRow(songBox, SONGS, "song", null, "song");
@@ -1927,17 +2045,56 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
     "costume",
   );
 
+  const outfitMakerOwned = () => canUse("extra", "outfitmaker");
+  const faceIcon = () => {
+    const icon = document.createElement("canvas");
+    icon.width = 112;
+    icon.height = 92;
+    icon.setAttribute("aria-hidden", "true");
+    return icon;
+  };
+  const priceTag = () => {
+    const tag = document.createElement("span");
+    tag.className = "tile-price";
+    return tag;
+  };
+  for (const style of HAIR_STYLES) {
+    const button = makeButton("tile", () => {
+      if (!canUse("hair", style.id)) return;
+      look.hair = style.id;
+    });
+    button.dataset.value = style.id;
+    button.dataset.label = style.label;
+    button.setAttribute("aria-label", style.label);
+    const picture = document.createElement("img");
+    picture.className = "hair-pic";
+    picture.alt = "";
+    hairPictures.picture(style.id, picture);
+    button.append(picture, priceTag());
+    hairStyleBox.append(button);
+  }
+  /** A titled group of maker buttons. */
+  const makerGroup = (box, titleKey, className) => {
+    const label = document.createElement("p");
+    label.className = "label maker-label";
+    label.textContent = t(titleKey);
+    const group = document.createElement("div");
+    group.className = className;
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", t(titleKey));
+    box.append(label, group);
+    return group;
+  };
+
   for (const face of FACES) {
     const button = makeButton("tile", () => {
       if (!canUse("face", face.id)) return;
       look.face = face.id;
     });
     button.dataset.face = face.id;
-    const icon = document.createElement("canvas");
-    icon.width = 112;
-    icon.height = 92;
-    icon.setAttribute("aria-hidden", "true");
-    button.append(icon, document.createTextNode(face.label));
+    button.dataset.label = face.label;
+    button.setAttribute("aria-label", face.label);
+    button.append(faceIcon());
     faceBox.append(button);
   }
 
@@ -1957,22 +2114,139 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
     publish();
   });
 
-  for (const outfit of OUTFITS) {
-    const button = makeButton("tile", () => {
-      if (!canUse("outfit", outfit.id)) return;
+  const outfitIcon = () => {
+    const icon = document.createElement("canvas");
+    icon.width = 96;
+    icon.height = 112;
+    icon.className = "outfit-pic";
+    icon.setAttribute("aria-hidden", "true");
+    return icon;
+  };
+  for (const outfit of [...OUTFITS, { id: CUSTOM_OUTFIT, label: t("maker.makeOwn") }]) {
+    const custom = outfit.id === CUSTOM_OUTFIT;
+    const button = makeButton(custom ? "tile maker-tile" : "tile", () => {
+      if (custom ? !outfitMakerOwned() : !canUse("outfit", outfit.id)) return;
       look.outfit = outfit.id;
+      takeOffClothes("top", "bottom", "socks");
     });
     button.dataset.outfit = outfit.id;
-    const dots = document.createElement("span");
-    dots.className = "dots";
-    dots.setAttribute("aria-hidden", "true");
-    for (const color of outfit.swatch) {
-      const dot = document.createElement("span");
-      dot.style.background = color;
-      dots.append(dot);
-    }
-    button.append(dots, document.createTextNode(outfit.label));
+    button.dataset.label = outfit.label;
+    button.setAttribute("aria-label", outfit.label);
+    button.append(outfitIcon());
+    if (custom) button.append(priceTag());
     outfitBox.append(button);
+  }
+
+  const outfitMakerBox = document.querySelector("#outfit-maker");
+  const outfitMakerNote = document.querySelector("#outfit-maker-note");
+  const pickOutfitPart = (key, value) => {
+    if (!outfitMakerOwned()) return;
+    const parts = { ...look.outfitParts, decor: [...look.outfitParts.decor] };
+    if (key === "decor") {
+      parts.decor = parts.decor.includes(value) ? parts.decor.filter((id) => id !== value) : [...parts.decor, value];
+    } else {
+      parts[key] = value;
+    }
+    look.outfitParts = cleanOutfitParts(parts);
+    look.outfit = CUSTOM_OUTFIT;
+    takeOffClothes({ bottoms: "bottom", bottom: "bottom", shoes: "socks", shoe: "socks" }[key] ?? "top");
+  };
+  const fabricSwatches = new Map();
+  const fabricSwatch = (id) => {
+    if (!fabricSwatches.has(id)) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 64;
+      canvas.height = 64;
+      paintPattern(canvas.getContext("2d"), 64, fabricPattern(id));
+      fabricSwatches.set(id, `url(${canvas.toDataURL()})`);
+    }
+    return fabricSwatches.get(id);
+  };
+  const fabricRow = (key, titleKey) => {
+    const group = makerGroup(outfitMakerBox, titleKey, "row maker-colors");
+    const fabrics = [
+      ...FABRIC_COLORS.map((color) => ({ id: color, label: `${t("maker.color")} ${color}` })),
+      ...FABRIC_PATTERNS,
+    ];
+    for (const fabric of fabrics) {
+      const button = makeButton("swatch fabric", () => pickOutfitPart(key, fabric.id));
+      if (fabric.id.startsWith("#")) button.style.background = fabric.id;
+      else button.style.backgroundImage = fabricSwatch(fabric.id);
+      button.dataset.part = key;
+      button.dataset.value = fabric.id;
+      button.title = fabric.label;
+      button.setAttribute("aria-label", fabric.label);
+      group.append(button);
+    }
+  };
+  const styleRow = (key, titleKey, icons) => {
+    const group = makerGroup(outfitMakerBox, titleKey, "segment maker-styles");
+    for (const part of OUTFIT_PARTS[key]) {
+      const button = makeButton("", () => pickOutfitPart(key, part.id));
+      button.dataset.part = key;
+      button.dataset.value = part.id;
+      button.className = "maker-style";
+      button.textContent = icons[part.id];
+      button.title = part.label;
+      button.setAttribute("aria-label", part.label);
+      group.append(button);
+    }
+  };
+  fabricRow("top", "maker.top");
+  fabricRow("sleeves", "maker.sleeves");
+  styleRow("sleeveLength", "maker.sleeveLength", { short: "👕", long: "🧥" });
+  styleRow("bottoms", "maker.bottoms", { pants: "👖", shorts: "🩳", skirt: "👗" });
+  fabricRow("bottom", "maker.bottom");
+  fabricRow("shoes", "maker.shoes");
+  const shoeGroup = makerGroup(outfitMakerBox, "maker.shoeStyle", "tiles maker-tiles");
+  for (const part of OUTFIT_PARTS.shoe) {
+    const button = makeButton("tile", () => pickOutfitPart("shoe", part.id));
+    button.dataset.part = "shoe";
+    button.dataset.value = part.id;
+    const icon = document.createElement("canvas");
+    icon.width = 96;
+    icon.height = 72;
+    icon.className = "shoe-icon";
+    icon.setAttribute("aria-hidden", "true");
+    button.title = part.label;
+    button.setAttribute("aria-label", part.label);
+    button.append(icon);
+    shoeGroup.append(button);
+  }
+  const decorGroup = makerGroup(outfitMakerBox, "maker.decor", "tiles maker-tiles");
+  for (const part of OUTFIT_PARTS.decor) {
+    const button = makeButton("tile", () => pickOutfitPart("decor", part.id));
+    button.dataset.part = "decor";
+    button.dataset.value = part.id;
+    const icon = document.createElement("canvas");
+    icon.width = 96;
+    icon.height = 96;
+    icon.className = "decor-icon";
+    icon.setAttribute("aria-hidden", "true");
+    button.title = part.label;
+    button.setAttribute("aria-label", part.label);
+    button.append(icon);
+    decorGroup.append(button);
+  }
+  const decorLayer = document.createElement("canvas");
+  decorLayer.width = 96;
+  decorLayer.height = 96;
+
+  const clothesBox = document.querySelector("#clothes");
+  for (const slot of CLOTHES_SLOTS) {
+    const group = makerGroup(clothesBox, slot.titleKey, "tiles clothes-tiles");
+    for (const item of CLOTHES.filter((entry) => entry.slot === slot.id)) {
+      const button = makeButton("tile", () => {
+        if (!canUse("clothes", item.id)) return;
+        look.clothes = { ...look.clothes, [slot.id]: look.clothes[slot.id] === item.id ? "none" : item.id };
+      });
+      button.dataset.clothes = item.id;
+      button.setAttribute("aria-label", item.label);
+      const name = document.createElement("span");
+      name.textContent = item.label;
+      button.append(outfitIcon(), name, priceTag());
+      group.append(button);
+    }
   }
 
   for (const color of SKIN_SWATCHES) {
@@ -2013,6 +2287,7 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
     if (open) {
       preview.avatar.dance(look.dance, true);
       preview.start();
+      hairPictures.wake();
       closeButton.focus();
     } else {
       preview.stop();
@@ -2034,6 +2309,7 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
     if (event.code === "Escape" && ui.settingsOpen) setOpen(false);
   });
   publish();
+  onFaceImageLoad(publish);
 
   function publish() {
     for (const [id] of accessoryButtons) {
@@ -2057,26 +2333,84 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
     skinBox.querySelectorAll(".swatch").forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.color === look.skinColor));
     });
-    faceBox.querySelectorAll(".tile").forEach((button) => {
-      button.disabled = !canUse("face", button.dataset.face);
-      button.title = lockTitle("face", button.dataset.face);
-      button.setAttribute("aria-pressed", String(button.dataset.face === look.face));
-      const icon = button.querySelector("canvas");
+    const paintFaceIcon = (icon, id, parts) => {
       const ctx = icon.getContext("2d");
       ctx.clearRect(0, 0, icon.width, icon.height);
       ctx.fillStyle = look.skinColor;
       ctx.fillRect(0, 0, icon.width, icon.height);
-      drawFace(ctx, button.dataset.face, icon.width, icon.height);
+      drawFace(ctx, id, icon.width, icon.height, parts, { icon: true });
+    };
+    const outfitMaker = outfitMakerOwned();
+    faceBox.querySelectorAll(".tile").forEach((button) => {
+      const id = button.dataset.face;
+      button.disabled = !canUse("face", id);
+      const lock = lockTitle("face", id);
+      button.title = lock ? `${button.dataset.label} · ${lock}` : button.dataset.label;
+      button.setAttribute("aria-pressed", String(id === look.face));
+      paintFaceIcon(button.querySelector("canvas"), id, look.faceParts);
     });
     outfitBox.querySelectorAll(".tile").forEach((button) => {
-      button.disabled = !canUse("outfit", button.dataset.outfit);
-      button.title = lockTitle("outfit", button.dataset.outfit);
-      button.setAttribute("aria-pressed", String(button.dataset.outfit === look.outfit));
+      const id = button.dataset.outfit;
+      const custom = id === CUSTOM_OUTFIT;
+      button.disabled = custom ? !outfitMaker : !canUse("outfit", id);
+      const lock = custom ? lockTitle("extra", "outfitmaker") : lockTitle("outfit", id);
+      button.title = lock ? `${button.dataset.label} · ${lock}` : button.dataset.label;
+      button.setAttribute("aria-pressed", String(id === look.outfit));
+      const icon = button.querySelector("canvas");
+      drawOutfitPicture(icon.getContext("2d"), icon.width, icon.height, outfitFor(id, look.outfitParts), look.skinColor);
+      if (custom) button.querySelector(".tile-price").textContent = outfitMaker ? "" : `🔒 ${coinCount(priceOf("extra:outfitmaker"))}`;
+    });
+    clothesBox.querySelectorAll(".tile").forEach((button) => {
+      const item = clothesById(button.dataset.clothes);
+      const owned = canUse("clothes", item.id);
+      const lock = lockTitle("clothes", item.id);
+      button.disabled = !owned;
+      button.title = lock ? `${item.label} · ${lock}` : item.label;
+      button.setAttribute("aria-pressed", String(look.clothes[item.slot] === item.id));
+      const icon = button.querySelector("canvas");
+      drawClothesPicture(icon.getContext("2d"), icon.width, icon.height, item, look.skinColor);
+      button.querySelector(".tile-price").textContent = owned ? "" : `🔒 ${coinCount(priceOf(itemKey("clothes", item.id)))}`;
+    });
+    outfitMakerBox.hidden = !outfitMaker;
+    outfitMakerNote.textContent = outfitMaker
+      ? t("maker.outfitNote")
+      : t("maker.outfitLocked").replace("{price}", coinCount(priceOf("extra:outfitmaker")));
+    if (outfitMaker) {
+      const customOutfitOn = look.outfit === CUSTOM_OUTFIT;
+      const parts = look.outfitParts;
+      outfitMakerBox.querySelectorAll("[data-part]").forEach((button) => {
+        const { part, value } = button.dataset;
+        const chosen = part === "decor" ? parts.decor.includes(value) : parts[part] === value;
+        button.setAttribute("aria-pressed", String(customOutfitOn && chosen));
+      });
+      const layer = decorLayer.getContext("2d");
+      outfitMakerBox.querySelectorAll(".decor-icon").forEach((icon) => {
+        const ctx = icon.getContext("2d");
+        paintPattern(ctx, icon.width, fabricPattern(parts.top));
+        paintOverlay(layer, decorLayer.width, icon.closest("button").dataset.value);
+        ctx.drawImage(decorLayer, 0, 0);
+      });
+      outfitMakerBox.querySelectorAll(".shoe-icon").forEach((icon) => {
+        const ctx = icon.getContext("2d");
+        const shoe = shoeFor({ shoe: icon.closest("button").dataset.value, shoes: fabricPattern(parts.shoes), shin: "skin" });
+        drawShoePicture(ctx, icon.width, icon.height, shoe, (pattern) => pictureFill(ctx, pattern, look.skinColor));
+      });
+    }
+    hairPictures.refresh(look);
+    hairStyleBox.querySelectorAll(".tile").forEach((button) => {
+      const id = button.dataset.value;
+      const lock = lockTitle("hair", id);
+      button.disabled = Boolean(lock);
+      button.title = lock ? `${button.dataset.label} · ${lock}` : button.dataset.label;
+      button.setAttribute("aria-pressed", String(id === look.hair));
+      button.querySelector(".tile-price").textContent = lock ? `🔒 ${coinCount(priceOf(itemKey("hair", id)))}` : "";
     });
     for (const [box, value, kind] of [
       [bodyBox, look.body, null],
       [ageBox, look.age, null],
-      [hairStyleBox, look.hair, "hair"],
+      [shapeBox, look.shape, null],
+      [handsBox, look.hands, null],
+      [necklaceBox, necklaceStyle(look.necklace), null],
       [heldBox, look.held, null],
       [danceBox, look.dance, "dance"],
       [songBox, look.song, "song"],
@@ -2085,7 +2419,7 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
       box.querySelectorAll("button").forEach((button) => {
         const locked = kind ? !canUse(kind, button.dataset.value) : false;
         button.disabled = locked;
-        button.title = locked ? lockTitle(kind, button.dataset.value) : "";
+        button.title = locked ? lockTitle(kind, button.dataset.value) : (button.dataset.label ?? "");
         button.setAttribute("aria-pressed", String(button.dataset.value === value));
       });
     }
@@ -2152,7 +2486,13 @@ function bindShop(onOwned) {
         paint(t("shop.unlocked"));
         onOwned(result.item);
       });
-      card.append(shopMark(item), name, button);
+      if (item.kind === "face" || item.kind === "outfit" || item.kind === "hair" || item.kind === "avatar") {
+        card.classList.add("is-pictured");
+        card.title = item.label;
+        card.append(shopMark(item), button);
+      } else {
+        card.append(shopMark(item), name, button);
+      }
       grid.append(card);
     }
     list.append(heading);
@@ -2190,6 +2530,8 @@ function bindShop(onOwned) {
     shop.hidden = !open;
     if (open) {
       paint();
+      hairPictures.wake();
+      avatarPictures.wake();
       closeButton.focus();
     } else {
       openButton.focus();
@@ -2205,19 +2547,56 @@ function bindShop(onOwned) {
   paint();
 
   function equipReward(item) {
-    if (item.kind === "avatar") Object.assign(look, item.look);
+    if (item.kind === "avatar") {
+      Object.assign(look, item.look);
+      look.clothes = defaultClothes();
+    }
     else if (item.kind === "outfit") look.outfit = item.id;
     else if (item.kind === "face") look.face = item.id;
     else if (item.kind === "dance") look.dance = item.id;
     else if (item.kind === "hair") look.hair = item.id;
     else if (item.kind === "song") look.song = item.id;
     else if (item.kind === "costume") look.costume = item.id;
+    else if (item.kind === "clothes") look.clothes = { ...look.clothes, [clothesById(item.id).slot]: item.id };
+    else if (item.key === "extra:outfitmaker") look.outfit = CUSTOM_OUTFIT;
     else if (item.key === "extra:bow") look.bow = true;
     else if (item.key === "extra:rainbow") look.hairColor = "rainbow";
     else if (item.color) look.hairColor = item.color;
   }
 
   function shopMark(item) {
+    if (item.kind === "avatar") {
+      const picture = document.createElement("img");
+      picture.className = "shop-avatar";
+      picture.alt = "";
+      avatarPictures.picture(item.id, picture);
+      return picture;
+    }
+    if (item.kind === "hair") {
+      const picture = document.createElement("img");
+      picture.className = "shop-hair";
+      picture.alt = "";
+      hairPictures.picture(item.id, picture);
+      return picture;
+    }
+    if (item.kind === "outfit") {
+      const icon = document.createElement("canvas");
+      icon.width = 96;
+      icon.height = 112;
+      icon.className = "shop-outfit";
+      icon.setAttribute("aria-hidden", "true");
+      drawOutfitPicture(icon.getContext("2d"), icon.width, icon.height, outfitFor(item.id), look.skinColor);
+      return icon;
+    }
+    if (item.kind === "clothes") {
+      const icon = document.createElement("canvas");
+      icon.width = 96;
+      icon.height = 112;
+      icon.className = "shop-outfit";
+      icon.setAttribute("aria-hidden", "true");
+      drawClothesPicture(icon.getContext("2d"), icon.width, icon.height, clothesById(item.id), look.skinColor);
+      return icon;
+    }
     if (item.swatch) {
       const dots = document.createElement("span");
       dots.className = "dots";
@@ -2236,9 +2615,19 @@ function bindShop(onOwned) {
       icon.className = "shop-face";
       icon.setAttribute("aria-hidden", "true");
       const ctx = icon.getContext("2d");
-      ctx.fillStyle = look.skinColor;
-      ctx.fillRect(0, 0, icon.width, icon.height);
-      drawFace(ctx, item.id, icon.width, icon.height);
+      const id = item.id;
+      const paint = () => {
+        ctx.fillStyle = look.skinColor;
+        ctx.fillRect(0, 0, icon.width, icon.height);
+        drawFace(ctx, id, icon.width, icon.height, look.faceParts, { icon: true });
+      };
+      paint();
+      if (!faceImageReady(id)) {
+        const stop = onFaceImageLoad(() => {
+          stop();
+          paint();
+        });
+      }
       return icon;
     }
     const mark = document.createElement("span");
@@ -2305,6 +2694,30 @@ function bindTouch(player) {
     event.preventDefault();
     if (!ui.settingsOpen) player.requestJump();
   });
+
+  const sprint = document.querySelector("#sprint");
+  let sprintPointer = null;
+  const endSprint = (event) => {
+    if (sprintPointer === null) return;
+    if (event?.pointerId !== undefined && event.pointerId !== sprintPointer) return;
+    sprintPointer = null;
+    sprint.classList.remove("held");
+    sprint.setAttribute("aria-pressed", "false");
+    player.setSprinting(false);
+  };
+  sprint.addEventListener("pointerdown", (event) => {
+    if (sprintPointer !== null || event.button !== 0) return;
+    event.preventDefault();
+    sprintPointer = event.pointerId;
+    sprint.classList.add("held");
+    sprint.setAttribute("aria-pressed", "true");
+    sprint.setPointerCapture(event.pointerId);
+    if (!ui.settingsOpen) player.setSprinting(true);
+  });
+  sprint.addEventListener("pointerup", endSprint);
+  sprint.addEventListener("pointercancel", endSprint);
+  sprint.addEventListener("contextmenu", (event) => event.preventDefault());
+  window.addEventListener("blur", () => endSprint());
 }
 
 /**

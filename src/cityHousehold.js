@@ -478,7 +478,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
       const step = Math.min(dist, pace * dt);
       member.x += (dx / dist) * step;
       member.z += (dz / dist) * step;
-      member.heading = turnToward(member.heading, Math.atan2(dx, dz), dt * 6);
+      steerHeading(member, Math.atan2(dx, dz), dt);
       member.moving = true;
     } else {
       member.goal = null;
@@ -510,6 +510,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
         member.y = seatAt.y;
         member.z = seatAt.z;
         member.heading = host.car.heading;
+        member.yawRate = 0;
         member.moving = false;
         member.placed = true;
         return;
@@ -527,6 +528,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
         member.x = tx;
         member.z = tz;
         member.heading = heading;
+        member.yawRate = 0;
         member.placed = true;
         member.moving = false;
       } else if (dist > 0.4) {
@@ -534,7 +536,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
         const step = Math.min(dist, pace * dt);
         member.x += (dx / dist) * step;
         member.z += (dz / dist) * step;
-        member.heading = turnToward(member.heading, Math.atan2(dx, dz), dt * 10);
+        steerHeading(member, Math.atan2(dx, dz), dt);
         member.moving = pace * dt > 0.004;
       } else {
         member.moving = false;
@@ -606,6 +608,20 @@ export function createHousehold(host, { onPaid, sports = null }) {
     sportStop.show(false);
   }
 
+  /** Yaw toward `target` with a built-up rate, so a new direction arcs instead of snapping. */
+  function steerHeading(member, target, dt) {
+    let error = target - member.heading;
+    while (error > Math.PI) error -= Math.PI * 2;
+    while (error < -Math.PI) error += Math.PI * 2;
+    const rate = member.yawRate || 0;
+    const want = Math.max(-5.4, Math.min(5.4, error * 2.4));
+    const next = rate + (want - rate) * Math.min(1, dt * 8);
+    let step = next * dt;
+    if (Math.abs(step) > Math.abs(error)) step = error;
+    member.heading += step;
+    member.yawRate = next;
+  }
+
   /** Walks (or runs, over 2 m/s) toward `to` in world meters. True once there. */
   function walkTo(member, to, dt, pace, reach = 0.5) {
     const dx = to.x - member.x;
@@ -621,7 +637,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
     const step = Math.min(dist, pace * dt);
     member.x += (dx / dist) * step;
     member.z += (dz / dist) * step;
-    member.heading = turnToward(member.heading, Math.atan2(dx, dz), dt * 8);
+    steerHeading(member, Math.atan2(dx, dz), dt);
     member.moving = true;
     member.running = pace > 2;
     return false;

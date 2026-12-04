@@ -2,7 +2,7 @@ import { joinRoom } from "trystero";
 import { DANCES } from "./dances.js";
 import { createFigure } from "./figure.js";
 import { cleanText } from "./filter.js";
-import { cleanLook } from "./look.js";
+import { cleanLook, necklaceSaved } from "./look.js";
 
 const APP_ID = "asmr-squishy-obby";
 const DAY_MS = 86_400_000;
@@ -247,13 +247,18 @@ export function createOnline(scene, { day, graphics, isNear, onCount, onRoster, 
           body: look.body,
           hair: look.hair,
           age: look.age,
+          shape: look.shape,
+          hands: look.hands,
           face: look.face,
+          faceParts: look.face === "custom" ? look.faceParts : undefined,
           hairColor: look.hairColor,
           outfit: look.outfit,
+          outfitParts: look.outfit === "custom" ? look.outfitParts : undefined,
+          clothes: look.clothes,
           skinColor: look.skinColor,
           bow: Boolean(look.bow),
           held: look.held,
-          necklace: Boolean(look.necklace),
+          necklace: necklaceSaved(look.necklace),
           headband: Boolean(look.headband),
           bracelet: Boolean(look.bracelet),
           costume: look.costume,

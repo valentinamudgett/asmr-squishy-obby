@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Photo face check</title>
+    <style>
+      body {
+        margin: 8px;
+        background: #ffffff;
+        font: 11px sans-serif;
+      }
+      #faces {
+        display: grid;
+        grid-template-columns: repeat(3, auto);
+        gap: 8px 14px;
+        justify-content: start;
+      }
+      .face {
+        display: flex;
+        gap: 4px;
+        align-items: flex-start;
+      }
+      canvas,
+      img {
+        border: 1px solid #ccc;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Dev tool: each photo face next to its cutout on two skin tones (face texture) and its picker tile. -->
+    <div id="faces"></div>
+    <script type="module">
+      import { drawFace, FACES, onFaceImageLoad } from "../src/faces.js";
+
+      const skins = (new URLSearchParams(location.search).get("skins") ?? "#eab892,#6e4630").split(",");
+      const paint = () => {
+        const box = document.querySelector("#faces");
+        box.replaceChildren();
+        for (const face of FACES.filter((entry) => entry.image)) {
+          const row = document.createElement("div");
+          row.className = "face";
+          row.title = face.id;
+          const photo = new Image();
+          photo.src = face.image.src;
+          photo.width = 110;
+          row.append(photo);
+          const shots = [
+            ...skins.map((skin) => [skin, 128, 134, false]),
+            [skins[0], 112, 92, true],
+          ];
+          for (const [skin, w, h, icon] of shots) {
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = skin;
+            ctx.fillRect(0, 0, w, h);
+            drawFace(ctx, face.id, w, h, null, { icon });
+            row.append(canvas);
+          }
+          box.append(row);
+        }
+      };
+      paint();
+      onFaceImageLoad(paint);
+    </script>
+  </body>
+</html>

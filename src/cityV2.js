@@ -2,14 +2,19 @@ import { Axis, Vector3 } from "@babylonjs/core";
 import { createPeople } from "./cityPeople.js";
 import { bindHousehold, createHousehold } from "./cityHousehold.js";
 import { createSportsPark } from "./citySports.js";
+import { bindAirport, createAirport } from "./cityAirport.js";
+import { createCityStores, storeActionText } from "./cityStores.js";
 import { t } from "./i18n.js";
+
+/** The airport part, for cityActionText. */
+let airport = null;
 
 /**
  * City life version 2: the household, the taxi job, moving day, the airport, and trips abroad.
  * Each lives in its own module; this one plugs them into the city as one add-on (city.use) and
  * owns what they share: a small crowd of city people for passengers.
  */
-export function bindCityV2(city, cityUi, { blip, onCoins, onPaid, onToast, onSpot, camera }) {
+export function bindCityV2(city, cityUi, { blip, onCoins, onPaid, onToast, onSpot, camera, player = null }) {
   const shared = { crowd: null, onPaid, onCoins, onToast, onSpot, blip, camera };
   let household = null;
   const parts = [];
@@ -17,9 +22,12 @@ export function bindCityV2(city, cityUi, { blip, onCoins, onPaid, onToast, onSpo
   city.use((host) => {
     shared.crowd = createPeople(host.scene, host.origin, { max: 14 });
     for (const mesh of shared.crowd.sources) host.graphics?.shadow?.addShadowCaster(mesh, false);
-    const sports = createSportsPark(host, { shapes: city.mapInfo({ x: host.at.x, z: host.at.z }).shapes });
+    const { shapes } = city.mapInfo({ x: host.at.x, z: host.at.z });
+    const sports = createSportsPark(host, { shapes });
     household = createHousehold(host, { ...shared, sports });
-    parts.push(sports, household);
+    airport = createAirport(host, { ...shared, shapes });
+    const stores = createCityStores(host, { household, shapes, player, onCoins });
+    parts.push(sports, household, airport, stores);
     const lookDir = new Vector3();
     let goal = null;
     let action = null;
@@ -80,22 +88,25 @@ export function bindCityV2(city, cityUi, { blip, onCoins, onPaid, onToast, onSpo
 
   const homeUi = bindHousehold(household, { blip, onToast, isActive: () => city.active && !city.away });
   cityUi.addSheet(homeUi);
+  const airUi = bindAirport(airport, { blip, isActive: () => city.active });
+  cityUi.addSheet(airUi);
   const sheets = [homeUi];
 
-  if (new URLSearchParams(location.search).has("debug")) window.__cityV2 = { city, household, parts };
+  if (new URLSearchParams(location.search).has("debug")) window.__cityV2 = { city, household, airport, parts };
 
   return {
     get open() {
-      return sheets.some((sheet) => sheet.open);
+      return sheets.some((sheet) => sheet.open) || airUi.open;
     },
     tick(showHud) {
       const show = showHud && !city.away;
       for (const sheet of sheets) sheet.tick(show);
+      airUi.tick(showHud && city.active);
     },
   };
 }
 
 /** The prompt and button words for the add-ons' actions, or null for anyone else's. */
 export function cityActionText(action) {
-  return null;
+  return storeActionText(action) ?? airport?.actionText(action) ?? null;
 }

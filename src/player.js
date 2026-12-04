@@ -11,6 +11,8 @@ export const GRAVITY = -24;
 export const MOVE_SPEED = 4.4;
 // Ground run on a rainbow stair. Jumps keep the normal air speed.
 export const STAIR_RUN = 1.3;
+/** On-foot sprint while Shift or the Sprint button is held. Jumps keep the walk launch. */
+const SPRINT = 1.75;
 const STEP_HEIGHT = 0.28;
 // Rainbow treads rise up to ~0.26, too close to STEP_HEIGHT for the step-up probe.
 const STAIR_STEP_HEIGHT = 0.42;
@@ -51,8 +53,25 @@ const PLUNGE_SPEED = 30;
 
 /** How fast the camera swings round behind the way the avatar faces. */
 const FOLLOW_TURN = 9;
+/**
+ * Body yaw, in the same spirit as a city car's wheel. The turn rate builds up
+ * (`BODY_STEER`, the same catch-up as `car.steer`), then the heading eases, and a
+ * half-turn takes a short moment instead of popping on the first frame. Movement,
+ * the camera follow rate, and driving (`carry`) are unchanged.
+ */
+const BODY_YAW_MAX = 5.4;
+const BODY_STEER = 8;
 /** How fast the camera position catches up with where it should sit. */
 const FOLLOW_MOVE = 10;
+/** Wheel zoom: 0.38 steps out to FAR_VIEW, bigger steps in from NEAR_VIEW to CLOSE_VIEW, then into the head. */
+const FAR_VIEW = 10.2;
+const NEAR_VIEW = 5.2;
+const CLOSE_VIEW = 1.3;
+const CLOSE_STEP = 1.3;
+/** In the head, `pitch` minus this is how far you look down, so the default pitch looks level. */
+const LEVEL_PITCH = 0.48;
+const HEAD_PITCH_MIN = -0.62;
+const HEAD_PITCH_MAX = 1.9;
 /** A held direction keeps its control frame until the input turns this far (radians). */
 const NEW_INPUT_TURN = 0.7;
 const AIR_BOOST = AIR_SPEED / MOVE_SPEED;
@@ -135,6 +154,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
   const camHold = new Vector3();
   const look = new Vector3();
   const aimPoint = new Vector3();
+  const sight = new Vector3();
   const foot = new Vector3();
   const ray = new Ray(Vector3.Zero(), Vector3.Up(), 1);
 
@@ -144,13 +164,19 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
   let heldAngle = null;
   let lookedAround = false;
   let steerPause = 0;
-  let pitch = 0.48;
+  let pitch = LEVEL_PITCH;
   let distance = 7.3;
+  /** Zoomed all the way in: the view eases into the avatar's head (`headView` 0 to 1). */
+  let inHead = false;
+  let headView = 0;
   /** Extra camera height and distance for the car you're in, eased in and out. */
   let viewLift = 0;
   let viewBack = 0;
   let aimRaise = 0;
   let facing = heading;
+  /** Signed yaw rate (rad/s) while the body steers toward a new heading. */
+  let bodySteer = 0;
+  let bodySteered = false;
   let coyote = 0;
   let jumpBuffer = 0;
   let jumpQueued = 0;
@@ -210,6 +236,8 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
 
   const keys = new Set();
   const stick = { x: 0, y: 0, active: false };
+  /** The on-screen Sprint button. Shift is tracked in `keys`. */
+  let sprintButton = false;
 
   const canvas = scene.getEngine().getRenderingCanvas();
   bindDesktop(canvas, keys, {
@@ -230,7 +258,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
         lookedAround = true;
       }
       yaw -= dx * 0.005;
-      pitch = clamp(pitch + dy * 0.0035, 0.2, 1.15);
+      pitch = inHead ? clamp(pitch + dy * 0.0035, HEAD_PITCH_MIN, HEAD_PITCH_MAX) : clamp(pitch + dy * 0.0035, 0.2, 1.15);
       lastX = x;
       lastY = y;
     },
@@ -238,7 +266,17 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       dragging = false;
     },
     onWheel: (delta) => {
-      distance = clamp(distance + Math.sign(delta) * 0.38, 5.2, 10.2);
+      if (!delta) return;
+      if (delta > 0) {
+        if (inHead) {
+          inHead = false;
+          pitch = clamp(pitch, 0.2, 1.15);
+        } else if (distance < NEAR_VIEW) distance = Math.min(NEAR_VIEW, distance + CLOSE_STEP);
+        else distance = Math.min(FAR_VIEW, distance + 0.38);
+      } else if (distance > NEAR_VIEW) distance = Math.max(NEAR_VIEW, distance - 0.38);
+      else if (distance > CLOSE_VIEW) distance = Math.max(CLOSE_VIEW, distance - CLOSE_STEP);
+      else inHead = true;
+      distance = Math.round(distance * 100) / 100;
     },
   });
 
@@ -259,13 +297,33 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
   }
 
   function cameraOffset(target, focus) {
-    const cp = Math.cos(pitch);
-    const sp = Math.sin(pitch);
+    const orbit = clamp(pitch, 0.2, 1.15);
+    const cp = Math.cos(orbit);
+    const sp = Math.sin(orbit);
     target.set(
       focus.x - Math.sin(yaw) * cp * distance,
       focus.y + sp * distance,
       focus.z - Math.cos(yaw) * cp * distance,
     );
+  }
+
+  /**
+   * Ease `facing` toward `target` the way a car's nose comes around: the yaw rate
+   * builds toward the error, and it can't spin faster than `BODY_YAW_MAX`.
+   */
+  function steerFacing(target, dt) {
+    bodySteered = true;
+    const error = angleDelta(target, facing);
+    const want = clamp(error * 2.4, -BODY_YAW_MAX, BODY_YAW_MAX);
+    bodySteer += (want - bodySteer) * Math.min(1, dt * BODY_STEER);
+    let step = bodySteer * dt;
+    if (Math.abs(step) > Math.abs(error)) step = error;
+    facing += step;
+  }
+
+  function coastFacing(dt) {
+    if (bodySteered) return;
+    bodySteer += (0 - bodySteer) * Math.min(1, dt * BODY_STEER);
   }
 
   function readWish() {
@@ -317,8 +375,33 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       stick.x = x;
       stick.y = y;
     },
+    /** Hold from the Sprint button. Shift is separate, so releasing one leaves the other. */
+    setSprinting(on) {
+      sprintButton = Boolean(on);
+    },
     setAimRaise(share) {
       aimRaise = share;
+    },
+    /** Far enough into the head that the avatar should be hidden from this camera. */
+    get inHead() {
+      return headView > 0.75;
+    },
+    /** Eases the follow camera into the head at `eye` as you zoom all the way in. Call once the avatar is posed. */
+    lookFromHead(eye) {
+      if (headView < 0.001) return;
+      const t = smooth(headView);
+      const down = pitch - LEVEL_PITCH;
+      aimPoint.subtractToRef(camera.position, sight).normalize();
+      sight.x += (Math.sin(yaw) * Math.cos(down) - sight.x) * t;
+      sight.y += (-Math.sin(down) - sight.y) * t;
+      sight.z += (Math.cos(yaw) * Math.cos(down) - sight.z) * t;
+      camera.position.set(
+        camera.position.x + (eye.x - camera.position.x) * t,
+        camera.position.y + (eye.y - camera.position.y) * t,
+        camera.position.z + (eye.z - camera.position.z) * t,
+      );
+      keepAboveWater();
+      camera.setTarget(sight.normalize().addInPlace(camera.position));
     },
     /** Wearing the angel costume turns the double jump into flight. */
     setAngelFlight(on) {
@@ -361,6 +444,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       lookedAround = false;
       steerPause = 0;
       facing = nextHeading;
+      bodySteer = 0;
       dip = 0;
       dipVel = 0;
       groundPad = null;
@@ -438,7 +522,9 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       controller.setVelocity(Vector3.Zero());
       controller.setPosition(spot);
       position.copyFrom(spot);
+      // Ride headings (car, zipline, tower) already turn on their own. Stay glued to them.
       facing = lerpAngle(facing, nextFacing, 1 - Math.exp(-10 * dt));
+      bodySteer = 0;
       if (!dragging) steerPause = Math.max(0, steerPause - dt);
       if (!dragging && steerPause <= 0) yaw = lerpAngle(yaw, facing, 1 - Math.exp(-FOLLOW_TURN * dt));
       aim = yaw;
@@ -464,6 +550,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       };
     },
     update(dt, allowInput) {
+      bodySteered = false;
       mute = Math.max(0, mute - dt);
       tickBoost(dt);
       trickFresh = false;
@@ -532,6 +619,8 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
         wish.set(0, 0, 0);
         heldAngle = null;
       }
+      // Ground only. Air, jumps, flight, and swimming still use the walk wish, and driving never calls this.
+      const sprintHeld = allowInput && (keys.has("sprint") || sprintButton);
       if (swim.wade > 0) wish.scaleInPlace(1 - 0.45 * swim.wade);
       const velocity = controller.getVelocity();
       next.copyFrom(velocity);
@@ -558,6 +647,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
         airJumpLeft = false;
         stairRun = onStair;
         move.copyFrom(wish);
+        if (sprintHeld) move.scaleInPlace(SPRINT);
         if (onStair) move.scaleInPlace(STAIR_RUN);
         // Catwalk belt: step along the planks first. Rails, slopes, and a jump still run after this.
         if (!onStair && !wantJump && allowInput && hooks.beltStep) {
@@ -567,7 +657,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
             position.y += step.y;
             position.z += step.z;
             controller.setPosition(position);
-            if (wish.lengthSquared() <= 0.4) facing = lerpAngle(facing, step.heading, 1 - Math.exp(-8 * dt));
+            if (wish.lengthSquared() <= 0.4) steerFacing(step.heading, dt);
           }
         }
         const moved = controller.calculateMovement(
@@ -725,11 +815,11 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       position.copyFrom(controller.getPosition());
 
       if (wish.lengthSquared() > 0.4) {
-        const targetFacing = Math.atan2(wish.x, wish.z);
-        facing = lerpAngle(facing, targetFacing, 1 - Math.exp(-10 * dt));
+        steerFacing(Math.atan2(wish.x, wish.z), dt);
         lookedAround = false;
         if (!dragging) steerPause = 0;
       }
+      coastFacing(dt);
       // Keep the camera behind the avatar. After a drag while standing still, hold the view until you move.
       if (!dragging && steerPause <= 0 && !lookedAround) {
         yaw = lerpAngle(yaw, facing, 1 - Math.exp(-FOLLOW_TURN * dt));
@@ -754,6 +844,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
         grounded: state === "ON_GROUND",
         walking: (state === "ON_GROUND" || hopping) && wish.lengthSquared() > 0.4,
         onStair: stairRun,
+        sprinting: sprintHeld && (state === "ON_GROUND" || hopping),
         airborne: state !== "ON_GROUND" && !hopping,
         state,
         justLanded,
@@ -869,11 +960,13 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       return null;
     }
 
+    bodySteered = false;
     if (hasWish()) {
-      facing = lerpAngle(facing, Math.atan2(wish.x, wish.z), 1 - Math.exp(-6 * dt));
+      steerFacing(Math.atan2(wish.x, wish.z), dt);
       lookedAround = false;
       if (!dragging) steerPause = 0;
     }
+    coastFacing(dt);
     if (!dragging) steerPause = Math.max(0, steerPause - dt);
     if (!dragging && steerPause <= 0 && !lookedAround) {
       yaw = lerpAngle(yaw, facing, 1 - Math.exp(-FOLLOW_TURN * dt));
@@ -940,6 +1033,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
     swim.on = false;
     swim.stuck = 0;
     facing = Math.atan2(dir.x, dir.z);
+    bodySteer = 0;
     controller.setVelocity(Vector3.Zero());
     return true;
   }
@@ -1041,6 +1135,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
     const back = view?.back ?? 0;
     viewLift += (lift - viewLift) * Math.min(1, dt * 4);
     viewBack += (back - viewBack) * Math.min(1, dt * 4);
+    headView += ((inHead ? 1 : 0) - headView) * Math.min(1, dt * 6);
     look.set(position.x, foot.y + 1.05 + viewLift, position.z);
     distance += viewBack;
     cameraOffset(desiredCam, look);
@@ -1107,7 +1202,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
     cameraRay.length = dist;
     const hit = scene.pickWithRay(cameraRay, (mesh) => mesh.metadata?.blocksCamera);
     if (hit?.hit && hit.distance > 0.4 && hit.distance < dist - 0.3) {
-      const keep = Math.max(1.5, hit.distance - 0.35);
+      const keep = Math.max(Math.min(1.5, dist), hit.distance - 0.35);
       camera.position.set(
         focus.x + cameraRay.direction.x * keep,
         focus.y + cameraRay.direction.y * keep - dipAmount,
@@ -1116,19 +1211,30 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
     } else {
       camera.position.set(hold.x, hold.y - dipAmount, hold.z);
     }
+    keepAboveWater();
+    camera.setTarget(raisedAim(focus));
+  }
+
+  function keepAboveWater() {
     const water = hooks.waterAt?.(camera.position);
     if (water && camera.position.y < water.surfaceY + 0.35) camera.position.y = water.surfaceY + 0.35;
-    camera.setTarget(raisedAim(focus));
   }
 }
 
 function bindDesktop(canvas, keys, handlers) {
   const typing = (event) => event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
   const pressed = new Map();
+  const shifts = new Set();
+  const shiftCode = (event) => (event.code === "ShiftLeft" || event.code === "ShiftRight" ? event.code : "");
   window.addEventListener(
     "keydown",
     (event) => {
       if (typing(event)) return;
+      const shift = shiftCode(event);
+      if (shift) {
+        shifts.add(shift);
+        keys.add("sprint");
+      }
       const isJump = event.code === "Space" || event.key === " ";
       const action = actionFor(event);
       if (isJump || action) {
@@ -1148,6 +1254,11 @@ function bindDesktop(canvas, keys, handlers) {
   window.addEventListener(
     "keyup",
     (event) => {
+      const shift = shiftCode(event);
+      if (shift) {
+        shifts.delete(shift);
+        if (shifts.size === 0) keys.delete("sprint");
+      }
       const action = pressed.get(event.code || event.key) ?? actionFor(event);
       pressed.delete(event.code || event.key);
       if (action && ![...pressed.values()].includes(action)) keys.delete(action);
@@ -1157,6 +1268,7 @@ function bindDesktop(canvas, keys, handlers) {
   window.addEventListener("blur", () => {
     keys.clear();
     pressed.clear();
+    shifts.clear();
   });
 
   canvas.addEventListener("pointerdown", (event) => {

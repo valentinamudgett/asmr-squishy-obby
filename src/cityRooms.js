@@ -15,6 +15,8 @@ import {
 } from "@babylonjs/core";
 import { createKit, mergeByMaterial } from "./cityProps.js";
 import { buildElevator, elevatorLook } from "./cityElevator.js";
+import { applyTerraceLayout, terraceRooms, terraceStairs } from "./cityTerrace.js";
+import { placeCartModels } from "./cityGarageCarts.js";
 import * as F from "./cityFurniture.js";
 import { addWater, removeWater } from "./cityWater.js";
 
@@ -32,6 +34,8 @@ import { addWater, removeWater } from "./cityWater.js";
 const T = 0.16;
 const DOOR_H = 2.1;
 const EPS = 1e-4;
+/** Meters away a fountain's trickle fades out. */
+const DRIP_FAR = 7.5;
 
 export const ROOM_NAMES = {
   living: { nameKey: "room.living", emoji: "🛋️" },
@@ -60,6 +64,8 @@ export const ROOM_NAMES = {
   backyard: { nameKey: "room.backyard", emoji: "🌳" },
   terrace: { nameKey: "room.terrace", emoji: "🔥" },
   poolDeck: { nameKey: "room.poolDeck", emoji: "🏊" },
+  laundry: { nameKey: "room.laundry", emoji: "🧺" },
+  basement: { nameKey: "room.basement", emoji: "🏊" },
   lobby: { nameKey: "room.lobby", emoji: "🛎️" },
   roofDeck: { nameKey: "room.roofDeck", emoji: "🌤️" },
 };
@@ -97,6 +103,7 @@ const FAMILY = {
   "man-courtyard": "lux",
   "man-cantilever": "stone",
   "man-hillside": "hillside",
+  "man-terrace": "lux",
 };
 
 /** Room colors, finishes, and fixtures for a style. */
@@ -313,6 +320,25 @@ export function themeFor(style) {
       break;
   }
   if (style.type === "mansion" && !["castle", "lodge", "tree"].includes(fam)) th.piano = th.piano || fam === "hollywood";
+  if (style.id === "man-terrace") {
+    Object.assign(th, {
+      view: "city", sky: "day", mullion: "#f7f4ef", trim: "#ffffff",
+      fabric: "#f3efe6", fabric2: "#e7d3c4", accent2: "#b7c9dc", rug: "#f4efe4",
+      duvet: "#fbfaf6", headboard: "#f7f4ef", bedFrame: "#f3efe6", vase: "#f7f4ef",
+      leaf: "#3f8a4a", metal: "#c9a46a", cabinet: "#fbfaf7", counterTop: "#f4f0e8",
+      counterVein: "#d5cdc2", fridge: "#c4b5a4", fireplace: "classic", mantel: "#f7f4ef",
+      fireStone: "#f4f1ea", crystal: true, lamp: "#fff1d0", ceiling: "#fbfaf7",
+    });
+    walls({ default: "#f7f5f1", bed3: "#f8f0e8", laundry: "#fbfaf7", basement: "#f6f1e8", stairwell: "#fbf7f0", garage: "#6e5340", game: "#c4a06a", dining: "#f7f5f1" });
+    floors({
+      default: ["marble", "#f3f0ea", "#d9d3c8"],
+      kitchen: ["wood", "#e6d3b4", "#000"],
+      laundry: ["wood", "#e6d3b4", "#000"],
+      basement: ["marble", "#f1ece3", "#d8cfc2"],
+      bedroom: ["wood", "#e4d0ae", "#000"],
+      garage: ["plain", "#d9d4cc", "#000"],
+    });
+  }
   return th;
 }
 
@@ -323,7 +349,7 @@ function paintOf(th, room) {
 function floorOf(th, room) {
   if (room.floor) return room.floor;
   if (room.out) return room.yard ? th.floors.yard : th.floors.out;
-  const map = { bath: "bath", kitchen: "kitchen", bedroom: "bedroom", kids: "bedroom", garage: "garage", gym: "gym", movie: "movie" };
+  const map = { bath: "bath", kitchen: "kitchen", bedroom: "bedroom", kids: "bedroom", garage: "garage", gym: "gym", movie: "movie", laundry: "laundry", basement: "basement" };
   return th.floors[map[room.kind]] ?? th.floors.default;
 }
 
@@ -514,7 +540,7 @@ function mansionLayout(th, style) {
   const castle = th.fam === "castle";
   const marble = th.fam === "marble";
   const hillside = th.fam === "hillside";
-  return {
+  const layout = {
     lift: 0,
     levels: [{ y: 0, h: 3.4 }, { y: 3.7, h: 3.1 }],
     rooms: [
@@ -578,6 +604,7 @@ function mansionLayout(th, style) {
     },
     roof: hillside ? { y: 7.1, under: 6.8, rects: [[5, -10, 16, 10]], edges: [[5, -10, 16, -10], [16, -10, 16, 10], [5, 10, 16, 10], [5, -10, 5, 10]] } : null,
   };
+  return applyTerraceLayout(layout, style);
 }
 
 function layoutFor(style, th) {
@@ -667,9 +694,13 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
   const waters = [];
   const extra = [];
   const flames = [];
+  /** Fountains you can hear trickling: { x, y, z } in the home's own frame. */
+  const drips = [];
   let secret = null;
 
   const levels = L.levels;
+  /** The next storey up. A basement appended after the upper floor must not count as the ceiling. */
+  const levelAbove = (li) => levels.slice(li + 1).find((l) => l.y > levels[li].y) ?? null;
   const rooms = L.rooms.map((r) => {
     const lvl = levels[r.lv];
     const next = levels[r.lv + 1];
@@ -754,7 +785,8 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
 
   function emitWalls() {
     levels.forEach((lvl, li) => {
-      const top = levels[li + 1] ? levels[li + 1].y : lvl.y + lvl.h;
+      const above = levelAbove(li);
+      const top = above ? above.y : lvl.y + lvl.h;
       const present = rooms.filter((r) => r.lv === li || (r.tall && r.lv === li - 1));
       for (const axis of ["x", "z"]) {
         const lines = new Map();
@@ -810,7 +842,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       if (axis === "x") box(c, (y0 + top) / 2, line, q - p, top - y0, T);
       else box(line, (y0 + top) / 2, c, T, top - y0, q - p);
       if (glassy) curtainWall(axis, line, p0, q0, y0, top, inner, innerSide, li);
-      else if (ext && q0 - p0 > 1.5) windowWall(axis, line, p, q, p0, q0, y0, top, lvl, inner, innerSide, minusLook, plusLook);
+      else if (ext && q0 - p0 > 1.5 && !inner.noWindows) windowWall(axis, line, p, q, p0, q0, y0, top, lvl, inner, innerSide, minusLook, plusLook);
       else wallHalves(axis, line, p, q, y0, top, minusLook, plusLook);
       if (!glassy) {
         if (inMinus) baseboard(axis, line, p0, q0, y0, -1);
@@ -914,7 +946,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       else glass(0.02, head - y0 - 0.06, w / 2, line + parkSide * (T / 2 + 0.03), y0 + (head - y0) / 2, g1 - w / 4);
       place(g1 - w / 2, parkSide * (T / 2 + 0.03), 0.04, head - y0, 0.05, y0 + (head - y0) / 2, th.mullion);
     }
-    if (d.exit) {
+    if (d.exit || d.double) {
       const leafW = w - 0.04;
       if (d.elevator) {
         place(c, 0, leafW, head - y0 - 0.02, 0.06, y0 + (head - y0) / 2, "#b9c0c7");
@@ -927,12 +959,16 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
           place(c + (s * leafW) / 4, 0, leafW / 2 - 0.01, head - y0 - 0.02, 0.07, y0 + (head - y0) / 2, th.door);
           place(c + s * 0.06, 0, 0.03, 0.5, 0.12, y0 + 1.05, th.metal);
         }
-      } else {
+      } else if (d.exit) {
         place(c, 0, leafW, head - y0 - 0.02, 0.06, y0 + (head - y0) / 2, th.door);
         place(c + leafW / 2 - 0.12, 0, 0.12, 0.03, 0.14, y0 + 1.0, th.metal);
       }
-      if (axis === "x") box(c, y0 + (head - y0) / 2, line, w, head - y0, T);
-      else box(line, y0 + (head - y0) / 2, c, T, head - y0, w);
+      // The front door stays solid: you press E to leave. A double door inside the
+      // house, like the kitchen door onto the pool, is only the leaves, so you can walk through.
+      if (d.exit) {
+        if (axis === "x") box(c, y0 + (head - y0) / 2, line, w, head - y0, T);
+        else box(line, y0 + (head - y0) / 2, c, T, head - y0, w);
+      }
     }
     if (d.secret) {
       const holderNode = new TransformNode("ci-secret", scene);
@@ -1010,7 +1046,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
         }
       }
       if (r.out) continue;
-      const next = levels[r.lv + 1];
+      const next = levelAbove(r.lv);
       const ceilY = r.y + r.h;
       const above = r.tall ? [] : holes.filter((h) => h.lv === r.lv + 1).map((h) => h.r);
       let ceilRects = subtractAll([[r.x0, r.z0, r.x1, r.z1]], [...above, ...ceilCut(ceilY)]);
@@ -1127,7 +1163,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
         const [x1, z1] = point(Math.min(total, u + 0.05));
         return Math.atan2(x1 - x0, z1 - z0);
       };
-      const stepHex = th.fam === "castle" ? "#8d7f6c" : th.fam === "night" || th.fam === "walnut" ? th.wood : th.floors.default[1];
+      const stepHex = s.hex ?? (th.fam === "castle" ? "#8d7f6c" : th.fam === "night" || th.fam === "walnut" ? th.wood : th.floors.default[1]);
       const stepKind = th.floors.default[0];
       const rails = s.rails ?? "both";
       const rect = [Infinity, Infinity, -Infinity, -Infinity];
@@ -1149,6 +1185,18 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
           }
         }
         for (const side of rails === "both" ? [-1, 1] : rails === "left" ? [-1] : rails === "right" ? [1] : []) {
+          if (s.tank) {
+            // The rail is a narrow fish tank, with a collider so it holds you like a rail.
+            const tx = x + Math.cos(yaw) * side * (s.w / 2 + 0.14);
+            const tz = z - Math.sin(yaw) * side * (s.w / 2 + 0.14);
+            S.box(0.24, 1.0, run + 0.03, tx, topY + 0.46, tz, s.tank, { ry: yaw, alpha: 0.45, glow: 0.45 });
+            S.box(0.28, 0.05, run + 0.04, tx, topY + 0.98, tz, th.metal, { ry: yaw });
+            S.box(0.28, 0.08, run + 0.04, tx, topY - 0.06, tz, s.hex ?? th.wood, { ry: yaw });
+            if (!low && k % 2 === 0) S.ball(0.07, tx, topY + 0.3 + (k % 3) * 0.2, tz, ["#ffd23f", "#ff6b6b", "#3ec6c0", "#f4f1ea", "#7a5cff"][k % 5], { seg: 5 });
+            if (!low && k % 3 === 0) S.ball(0.1, tx, topY + 0.02, tz, ["#e07a4a", "#f0a030", "#e23b6a"][k % 3], { seg: 5 });
+            box(tx, topY + 0.5, tz, 0.24, 1.1, run, Quaternion.RotationYawPitchRoll(yaw, 0, 0));
+            continue;
+          }
           const rx = x + Math.cos(yaw) * side * (s.w / 2 + 0.02);
           const rz = z - Math.sin(yaw) * side * (s.w / 2 + 0.02);
           glass(0.02, 0.9, run + 0.02, rx, topY + 0.45, rz, { ry: yaw });
@@ -1611,8 +1659,13 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
     }
   }
 
+  /** Golf carts you can get into: world position of each one parked in this home. */
+  const garageCarts = [];
+  const cartMeshes = [];
+  const terraceApi = { style, th, ctx, K, S, flames, animators, drips, low, box, sbox, garageCarts, cartMeshes, base };
   const FURNISH = {
     living(r) {
+      if (terraceRooms("living", r, terraceApi)) return;
       r.w2 = (r.x1 - r.x0) * (r.z1 - r.z0);
       ctx.ceil = r.h;
       if (th.columns) {
@@ -1660,6 +1713,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       if (r.tall) F.ringChandelier(P((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 0, r), 0, 0, r.h - 1.6, 1.6, { crystal: th.crystal });
     },
     kitchen(r) {
+      if (terraceRooms("kitchen", r, terraceApi)) return;
       ctx.ceil = r.h;
       const free = (s) => cutIntervals([[s.a, s.b]], s.gaps.map(([a, b]) => [a - 0.2, b + 0.2])).reduce((m, [a, b]) => Math.max(m, b - a), 0);
       let spot = null;
@@ -1694,6 +1748,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       art(r, 0.7, 0.5);
     },
     dining(r) {
+      if (terraceRooms("dining", r, terraceApi)) return;
       ctx.ceil = r.h;
       const len = Math.min(2.6, (r.x1 - r.x0) - 3);
       const ry = r.x1 - r.x0 >= r.z1 - r.z0 ? 0 : Math.PI / 2;
@@ -1721,6 +1776,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       plants(r, 1);
     },
     bedroom(r) {
+      if (terraceRooms("bedroom", r, terraceApi)) return;
       ctx.ceil = r.h;
       const main = r.main || (r.x1 - r.x0) * (r.z1 - r.z0) > 28;
       const bw = main ? 1.8 : 1.6;
@@ -1787,6 +1843,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       if (!low) plants(r, 1);
     },
     hall(r) {
+      if (terraceRooms("hall", r, terraceApi)) return;
       ctx.ceil = r.h;
       const cs = wallSpot(r, 1.2, 0.38, { glassOk: false, windowsOk: false });
       if (cs) {
@@ -1832,6 +1889,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       art(r, 0.9, 0.65);
     },
     entrance(r) {
+      if (terraceRooms("entrance", r, terraceApi)) return;
       ctx.ceil = r.h;
       F.ringChandelier(P((r.x0 + r.x1) / 2, r.z0 + 3.2, 0, r), 0, 0, r.h - 1.8, 2.0, { crystal: th.crystal || th.fam === "hollywood" });
       const c = centerSpot(r, 1.4, 1.4, { margin: 0.9 });
@@ -1883,6 +1941,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       art(r);
     },
     sitting(r) {
+      if (terraceRooms("sitting", r, terraceApi)) return;
       FURNISH.living(r);
       const dk = wallSpot(r, 1.3, 0.65, { glassOk: true });
       if (dk) F.desk(P(dk.x, dk.z, dk.ry, r), { w: 1.3 });
@@ -1917,6 +1976,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       if (r.kind === "dungeon") dungeonDecor(r);
     },
     movie(r) {
+      if (terraceRooms("movie", r, terraceApi)) return;
       ctx.ceil = r.h;
       const wide = r.sides.filter((s) => !s.gaps.length).sort((p, q) => q.b - q.a - (p.b - p.a))[0] ?? r.sides[0];
       const len = wide.b - wide.a;
@@ -1964,6 +2024,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       }
     },
     gym(r) {
+      if (terraceRooms("gym", r, terraceApi)) return;
       ctx.ceil = r.h;
       const t1 = wallSpot(r, 0.9, 1.9, {});
       if (t1) F.treadmill(P(t1.x, t1.z, t1.ry, r));
@@ -1979,10 +2040,27 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       plants(r, 1);
     },
     garage(r) {
+      if (terraceRooms("garage", r, terraceApi)) return;
       ctx.ceil = r.h;
-      const ry = r.z1 - r.z0 >= r.x1 - r.x0 ? 0 : Math.PI / 2;
-      const c = centerSpot(r, 1.9, 4.4, { margin: 0.5, ry });
-      if (c) F.car(P(c.x, c.z, ry, r), { paint: th.fam === "hollywood" ? "#c8102e" : th.fam === "villa" || th.fam === "beach" ? "#f4f1ea" : style.accent });
+      // Two carts facing the garage door (the z0 wall), with a walkway along the house door.
+      const wide = r.x1 - r.x0 >= 7.2;
+      const z = Math.min(r.z0 + 3.25, r.z1 - 2.45);
+      const spots = wide
+        ? [
+            { id: "pinkcart", x: r.x0 + 2.75, z },
+            { id: "familycart", x: r.x1 - 2.35, z: z + 0.12 },
+          ]
+        : [
+            { id: "pinkcart", x: r.x0 + 2.65, z },
+            { id: "familycart", x: r.x1 - 1.22, z: z + 0.1 },
+          ];
+      for (const spot of spots) {
+        const halfL = spot.id === "familycart" ? 1.48 : 1.22;
+        r.occ.push([spot.x - 0.7, spot.z - halfL, spot.x + 0.7, spot.z + halfL]);
+        ctx.solid(spot.x, r.y + 0.55, spot.z, 1.25, 1.05, halfL * 2);
+        garageCarts.push({ id: spot.id, x: base.x + spot.x, y: base.y + r.y + 0.85, z: base.z + spot.z });
+      }
+      for (const model of placeCartModels(scene, ctx.a.parent, spots.map((spot) => ({ ...spot, y: r.y + 0.02, heading: Math.PI })))) cartMeshes.push(...model.parts);
       const wb = wallSpot(r, 2.0, 0.7, { windowsOk: false, tall: true });
       if (wb) F.workbench(P(wb.x, wb.z, wb.ry, r), { w: 2.0 });
       const sh = wallSpot(r, 1.4, 0.45, { tall: true });
@@ -2072,6 +2150,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       }
     },
     poolDeck(r) {
+      terraceRooms("poolDeck", r, terraceApi);
       for (let i = 0; i < (r.x1 - r.x0 > 20 ? 6 : 3); i += 1) {
         const s = wallSpot(r, 0.8, 2.0, { prefer: (sd) => (sd.name === "z0" ? 0 : 1) });
         if (s) F.lounger(P(s.x, s.z, s.ry, r));
@@ -2100,6 +2179,12 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
           pp.solid(0.5, 4.5, 0.5, 0, 2.25, 0);
         } else F.planter(pp, { w: 1.0 });
       }
+    },
+    laundry(r) {
+      terraceRooms("laundry", r, terraceApi);
+    },
+    basement(r) {
+      terraceRooms("basement", r, terraceApi);
     },
   };
   FURNISH.dungeon = FURNISH.game;
@@ -2285,12 +2370,19 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       const n = low ? 28 : 64;
       const winMat = skylineMaterial(scene, sky);
       const rand = F.seeded(4242 + lift);
+      const bx0 = Math.min(...rooms.map((r) => r.x0));
+      const bx1 = Math.max(...rooms.map((r) => r.x1));
+      const bz0 = Math.min(...rooms.map((r) => r.z0));
+      const bz1 = Math.max(...rooms.map((r) => r.z1));
+      const gap = (x, z) => Math.hypot(Math.max(bx0 - x, 0, x - bx1), Math.max(bz0 - z, 0, z - bz1));
       for (let i = 0; i < n; i += 1) {
         const ang = rand() * Math.PI * 2;
-        const dist = 45 + rand() * 220;
+        let dist = 45 + rand() * 220;
+        const w = 10 + rand() * 18;
+        // Big floor plans reach out toward the nearest ring of towers; keep every tower well clear of the home.
+        while (gap(cx + Math.sin(ang) * dist, cz + Math.cos(ang) * dist) < w * 0.85 + 8) dist += 2;
         const x = cx + Math.sin(ang) * dist;
         const z = cz + Math.cos(ang) * dist;
-        const w = 10 + rand() * 18;
         const h = Math.max(12, lift * (0.4 + rand() * 1.2) + rand() * 30);
         const mesh = F.tiledBox(scene, w, h, w * (0.7 + rand() * 0.6), winMat, 4);
         mesh.parent = furnNode;
@@ -2505,6 +2597,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       }
     }
   }
+  terraceStairs(style, { rooms, box, S });
   const order = rooms.slice().sort((p, q) => (q.kind === "living" ? 1 : 0) - (p.kind === "living" ? 1 : 0));
   for (const r of order) {
     ctx.ceil = r.h;
@@ -2516,7 +2609,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
     }
   }
   buildView();
-  const lift = L.elevator ? buildElevator(scene, { root, base, mats, shell: S, solid: (x, y, z, w, h, d) => box(x, y, z, w, h, d), spec: L.elevator, look: elevatorLook(th.fam), low }) : null;
+  const lift = L.elevator ? buildElevator(scene, { root, base, mats, shell: S, solid: (x, y, z, w, h, d) => box(x, y, z, w, h, d), spec: L.elevator, look: elevatorLook(th.fam, style.id), low }) : null;
   const lobby = L.lobby ? emitLobby(L.lobby) : null;
   if (L.roof) emitRoof(L.roof);
 
@@ -2529,6 +2622,26 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
   const dx = exitDoor.axis === "x" ? exitDoor.c : exitDoor.line;
   const dz = exitDoor.axis === "x" ? exitDoor.line : exitDoor.c;
   const doorY = levels[exitDoor.lv].y;
+  const yardDoor = doors.find((d) => d.yard);
+  let yardExit = null;
+  let yardSpawn = null;
+  if (yardDoor) {
+    const host = rooms.find((r) => r.lv === yardDoor.lv && !r.out && (yardDoor.axis === "x" ? (near(r.z0, yardDoor.line) || near(r.z1, yardDoor.line)) && yardDoor.c > r.x0 && yardDoor.c < r.x1 : (near(r.x0, yardDoor.line) || near(r.x1, yardDoor.line)) && yardDoor.c > r.z0 && yardDoor.c < r.z1));
+    let ynx = 0;
+    let ynz = 0;
+    if (host) {
+      if (yardDoor.axis === "x") ynz = near(host.z0, yardDoor.line) ? 1 : -1;
+      else ynx = near(host.x0, yardDoor.line) ? 1 : -1;
+    }
+    const yx = yardDoor.axis === "x" ? yardDoor.c : yardDoor.line;
+    const yz = yardDoor.axis === "x" ? yardDoor.line : yardDoor.c;
+    const yy = levels[yardDoor.lv].y;
+    yardExit = { x: base.x + yx + ynx * 1.7, y: base.y + yy, z: base.z + yz + ynz * 1.7, yard: true };
+    yardSpawn = {
+      position: new Vector3(base.x + yx + ynx * 2.4, base.y + yy + 0.62, base.z + yz + ynz * 2.4),
+      heading: Math.atan2(ynx, ynz),
+    };
+  }
 
   const shellMeshes = mergeByMaterial(shellNode, holder);
   for (const mesh of shellMeshes) mesh.metadata = { blocksCamera: true };
@@ -2541,7 +2654,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
   body.disablePreStep = true;
 
   if (!low) {
-    const lit = [...shellMeshes, ...furnMeshes];
+    const lit = [...shellMeshes, ...furnMeshes, ...cartMeshes];
     const big = rooms.filter((r) => !r.out).sort((p, q) => (q.x1 - q.x0) * (q.z1 - q.z0) - (p.x1 - p.x0) * (p.z1 - p.z0)).slice(0, 2);
     for (const r of big) {
       const light = new PointLight("ci-light", new Vector3(base.x + (r.x0 + r.x1) / 2, base.y + r.y + r.h - 0.6, base.z + (r.z0 + r.z1) / 2), scene);
@@ -2592,9 +2705,23 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
     exits: [
       { x: base.x + dx + nx * 0.9, y: base.y + doorY, z: base.z + dz + nz * 0.9 },
       ...(lobby ? [{ x: base.x + lobby.exit.x, y: base.y + lobby.exit.y, z: base.z + lobby.exit.z }] : []),
+      ...(yardExit ? [yardExit] : []),
     ],
+    yardSpawn,
+    /** Golf carts parked in the garage. Press E beside one to drive it out. */
+    garageCarts,
     /** The home's elevator (cityElevator.js), or null. */
     elevator: lift,
+    /** 0 to 1, how close your feet are to the nearest trickling fountain on your floor. */
+    drip(foot) {
+      let near = 0;
+      for (const d of drips) {
+        if (Math.abs(foot.y - base.y - d.y) > 2.4) continue;
+        const dist = Math.hypot(foot.x - base.x - d.x, foot.z - base.z - d.z);
+        near = Math.max(near, Math.min(1, Math.max(0, (DRIP_FAR - dist) / (DRIP_FAR - 1.2))));
+      }
+      return near;
+    },
     /** Call every frame with the player's feet. Returns the room's { nameKey, emoji } when you walk into a new one. */
     update(time, foot) {
       const dt = Math.min(0.1, Math.max(0, time - lastTime));

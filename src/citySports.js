@@ -207,10 +207,15 @@ export function createSportsPark(host, { shapes } = {}) {
     const mix = (a, b, q) => ({ x: a.x + (b.x - a.x) * q, z: a.z + (b.z - a.z) * q });
     const face = (from, to) => Math.atan2(to.x - from.x, to.z - from.z);
     const jitter = (n, salt) => Math.sin((n + 1) * 12.9898 + salt * 78.233) * 0.5 + Math.sin((n + 1) * 4.1 + salt) * 0.5;
+    let playDt = 1 / 60;
     const stand = (p, heading) => {
       member.x = p.x;
       member.z = p.z;
-      member.heading = heading;
+      let error = heading - member.heading;
+      while (error > Math.PI) error -= Math.PI * 2;
+      while (error < -Math.PI) error += Math.PI * 2;
+      const cap = 5.4 * playDt;
+      member.heading += Math.max(-cap, Math.min(cap, error));
     };
 
     const routines = {
@@ -355,6 +360,7 @@ export function createSportsPark(host, { shapes } = {}) {
       /** Moves the member and the ball. Returns "cheer" when something good just happened. */
       update(dt) {
         time += dt;
+        playDt = dt;
         const n = Math.floor(time / period);
         const p = time - n * period;
         if (n !== lastCycle) {

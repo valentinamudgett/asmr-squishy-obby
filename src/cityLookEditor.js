@@ -2,7 +2,7 @@ import { COSTUMES } from "./costumes.js";
 import { DANCES } from "./dances.js";
 import { FACES } from "./faces.js";
 import { t } from "./i18n.js";
-import { HAIR_STYLES, HAIR_SWATCHES, HELD_FOODS, SKIN_SWATCHES } from "./look.js";
+import { HAIR_STYLES, HAIR_SWATCHES, HELD_FOODS, SHAPES, SKIN_SWATCHES } from "./look.js";
 import { OUTFITS } from "./outfits.js";
 import { createLookShots, ROLE_AGES } from "./cityLooks.js";
 import { makeButton } from "./cityShared.js";
@@ -121,6 +121,7 @@ export function bindLookEditor(household, { blip }) {
     row("house.lookBody", chips([["girl", t("house.lookGirl")], ["boy", t("house.lookBoy")]], "body"));
     const ages = ROLE_AGES[member.kind] ?? [];
     if (ages.length > 1) row("house.lookAge", chips(ages.map((id) => [id, t(AGE_KEYS[id])]), "age"));
+    row("studio.shape", chips(SHAPES.map((shape) => [shape.id, shape.label]), "shape"));
     row("house.lookFace", select(FACES.map((face) => [face.id, face.label]), "face"));
     row("house.lookHair", select(HAIR_STYLES.map((style) => [style.id, style.label]), "hair"));
     row("house.lookHairColor", swatches([...HAIR_SWATCHES, "rainbow"], "hairColor", "house.lookHairColor"));

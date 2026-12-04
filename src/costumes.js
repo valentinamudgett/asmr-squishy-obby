@@ -46,17 +46,18 @@ export function costumeById(id) {
 
 // A scalloped wing in its own XY plane, fanned from the shoulder blade at the origin.
 const WING_OUTLINE = [
-  [0, 0],
-  [0.1, 0.16],
-  [0.28, 0.24],
-  [0.46, 0.16],
-  [0.5, 0.02],
-  [0.4, -0.04],
-  [0.33, 0.03],
-  [0.26, -0.08],
-  [0.17, -0.01],
-  [0.09, -0.1],
-  [0.03, -0.03],
+  [0, 0.02],
+  [0.04, 0.18],
+  [0.12, 0.3],
+  [0.2, 0.2],
+  [0.14, 0.12],
+  [0.24, 0.14],
+  [0.18, 0.02],
+  [0.28, 0],
+  [0.2, -0.1],
+  [0.1, -0.02],
+  [0.06, -0.12],
+  [0.02, -0.02],
 ];
 
 // A maple leaf in its own XY plane, stem down, fanned from a point just above the middle.
@@ -305,23 +306,31 @@ export function buildCostumes(scene, headNode, body, { arms, skin, hand }) {
   angel.back.setEnabled(false);
   const halo = add(MeshBuilder.CreateTorus("angelHaloRing", { diameter: 0.26, thickness: 0.025, tessellation: 32 }, scene), angel.head, "#ffd75a", true);
   halo.position.y = 0.09;
-  // The scallops wind some fan triangles backwards, so computed normals would cancel to black.
-  const wingData = flatShape(WING_OUTLINE);
+  // Separate rounded feathers, not one scalloped sheet. Each oval is a soft vane.
+  const featherFan = [
+    { angle: -0.25, length: 0.28, width: 0.055, color: "#fffdf8" },
+    { angle: -0.48, length: 0.36, width: 0.06, color: "#f4efe6" },
+    { angle: -0.7, length: 0.42, width: 0.062, color: "#fffefb" },
+    { angle: -0.92, length: 0.46, width: 0.06, color: "#f7f2ea" },
+    { angle: -1.14, length: 0.4, width: 0.055, color: "#fffdf8" },
+    { angle: -1.36, length: 0.32, width: 0.05, color: "#f3eee6" },
+  ];
   const wings = [-1, 1].map((side) => {
     const wing = pivot(`angelWing${side}`, angel.back);
-    wing.position.x = side * 0.05;
+    wing.position.x = side * 0.08;
     wing.scaling.x = side;
-    // Lit by their own glow, so the thin sheets never turn dark side-on to the light.
-    for (const [scale, hex, lift] of [
-      [1.35, "#e9e6f4", 0],
-      [1.0, "#e8d9a6", 0.006],
-    ]) {
-      const mesh = new Mesh("angelWingMesh", scene);
-      wingData.applyToMesh(mesh);
-      mesh.scaling.setAll(scale);
-      mesh.position.z = -lift;
-      add(mesh, wing, hex, true);
-    }
+    featherFan.forEach((feather, index) => {
+      const stem = pivot(`angelFeather${side}${index}`, wing);
+      stem.rotation.z = feather.angle;
+      const vane = add(
+        MeshBuilder.CreateSphere(`angelFeather${side}${index}`, { diameter: 1, segments: 12 }, scene),
+        stem,
+        feather.color,
+        true,
+      );
+      vane.scaling.set(feather.width, feather.length, 0.02);
+      vane.position.y = feather.length * 0.46;
+    });
     return { side, wing };
   });
 

@@ -140,6 +140,7 @@
         <div id="stick-knob" class="knob"></div>
       </div>
       <button id="jump" type="button">Jump</button>
+      <button id="sprint" type="button" data-i18n="hud.sprint" aria-pressed="false">Sprint</button>
       <button id="shoot" type="button" data-i18n="hud.shoot">Shoot</button>
       <button id="action-button" type="button" data-i18n="hud.open">Open</button>
     </div>
@@ -680,7 +681,7 @@
 
     <div id="settings" hidden>
       <button id="settings-backdrop" class="backdrop" type="button" aria-label="Close settings"></button>
-      <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <section class="sheet studio-sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <header class="sheet-head">
           <div>
             <p class="eyebrow">Saved on this browser</p>
@@ -690,57 +691,141 @@
             <button id="settings-close" type="button">Close</button>
           </div>
         </header>
-        <canvas id="preview" width="480" height="320" aria-label="Live avatar preview"></canvas>
-        <p class="label">Starter looks</p>
-        <div id="presets" class="row"></div>
-        <p class="label" id="body-label">Girl or boy</p>
-        <div id="bodies" class="segment" role="group" aria-labelledby="body-label"></div>
-        <p class="label" id="age-label">Age</p>
-        <div id="ages" class="segment" role="group" aria-labelledby="age-label"></div>
-        <p class="label" id="face-label">Face</p>
-        <div id="faces" class="tiles" role="group" aria-labelledby="face-label"></div>
-        <p class="label" id="hair-label">Hair color</p>
-        <div class="color-row" role="group" aria-labelledby="hair-label">
-          <div id="hair-swatches" class="row"></div>
-          <input id="hair-color" type="color" value="#f4e2b8" aria-label="Custom hair color" />
+        <div class="studio-body">
+          <div class="studio-stage">
+            <canvas id="preview" width="480" height="320" aria-label="Live avatar preview"></canvas>
+            <p class="studio-stage-tag" aria-hidden="true">✨ <span data-i18n="studio.livePreview">Live preview</span></p>
+          </div>
+          <div class="studio-side">
+            <div id="studio-tabs" class="studio-tabs" role="tablist" data-i18n-label="studio.tabs" aria-label="Avatar categories">
+              <button id="studio-tab-hair" type="button" role="tab" aria-selected="true" aria-controls="studio-panel-hair">
+                <span class="studio-tab-icon" aria-hidden="true">💇</span><span data-i18n="studio.tabHair">Hair</span>
+              </button>
+              <button id="studio-tab-face" type="button" role="tab" aria-selected="false" aria-controls="studio-panel-face" tabindex="-1">
+                <span class="studio-tab-icon" aria-hidden="true">😊</span><span data-i18n="studio.tabFace">Face</span>
+              </button>
+              <button id="studio-tab-accessories" type="button" role="tab" aria-selected="false" aria-controls="studio-panel-accessories" tabindex="-1">
+                <span class="studio-tab-icon" aria-hidden="true">🎀</span><span data-i18n="studio.tabAccessories">Accessories</span>
+              </button>
+              <button id="studio-tab-clothes" type="button" role="tab" aria-selected="false" aria-controls="studio-panel-clothes" tabindex="-1">
+                <span class="studio-tab-icon" aria-hidden="true">👗</span><span data-i18n="studio.tabClothes">Clothes</span>
+              </button>
+              <button id="studio-tab-body" type="button" role="tab" aria-selected="false" aria-controls="studio-panel-body" tabindex="-1">
+                <span class="studio-tab-icon" aria-hidden="true">🧸</span><span data-i18n="studio.tabBody">Body</span>
+              </button>
+              <button id="studio-tab-more" type="button" role="tab" aria-selected="false" aria-controls="studio-panel-more" tabindex="-1">
+                <span class="studio-tab-icon" aria-hidden="true">🎵</span><span data-i18n="studio.tabMore">More</span>
+              </button>
+            </div>
+            <div id="studio-panels" class="studio-panels">
+              <div id="studio-panel-hair" class="studio-panel" role="tabpanel" aria-labelledby="studio-tab-hair">
+                <div class="studio-card">
+                  <p class="label" id="hair-style-label" data-i18n="studio.hairStyle">Hair style</p>
+                  <div id="hair-styles" class="tiles hair-tiles" role="group" aria-labelledby="hair-style-label"></div>
+                </div>
+                <div class="studio-card">
+                  <p class="label" id="hair-label">Hair color</p>
+                  <div class="color-row" role="group" aria-labelledby="hair-label">
+                    <div id="hair-swatches" class="row"></div>
+                    <input id="hair-color" type="color" value="#f4e2b8" aria-label="Custom hair color" />
+                  </div>
+                  <p class="note" data-i18n="studio.hairNote">Buy more hair styles and colors in Rewards.</p>
+                </div>
+              </div>
+              <div id="studio-panel-face" class="studio-panel" role="tabpanel" aria-labelledby="studio-tab-face" hidden>
+                <div class="studio-card">
+                  <p class="label" id="face-label">Face</p>
+                  <div id="faces" class="tiles" role="group" aria-labelledby="face-label"></div>
+                </div>
+              </div>
+              <div id="studio-panel-accessories" class="studio-panel" role="tabpanel" aria-labelledby="studio-tab-accessories" hidden>
+                <div class="studio-card">
+                  <p class="label" data-i18n="studio.accessory">Accessories</p>
+                  <div id="accessories" class="row">
+                    <button id="bow" type="button" class="toggle" aria-pressed="false">Bow off</button>
+                    <button id="headband" type="button" class="toggle" aria-pressed="false">Headband off</button>
+                    <button id="bracelet" type="button" class="toggle" aria-pressed="false">Bracelet off</button>
+                  </div>
+                  <p class="label" id="necklace-label" data-i18n="studio.necklace">Necklace</p>
+                  <div id="necklaces" class="segment" role="group" aria-labelledby="necklace-label"></div>
+                </div>
+                <div class="studio-card">
+                  <p class="label" id="held-label" data-i18n="studio.held">Hold a squishy</p>
+                  <div id="held" class="segment" role="group" aria-labelledby="held-label"></div>
+                  <p class="note" data-i18n="studio.heldNote">Your avatar holds this while they run.</p>
+                </div>
+              </div>
+              <div id="studio-panel-clothes" class="studio-panel" role="tabpanel" aria-labelledby="studio-tab-clothes" hidden>
+                <div class="studio-card">
+                  <p class="label maker-title" data-i18n="studio.mixClothes">Mix and match clothes</p>
+                  <p class="note" data-i18n="studio.mixClothesNote">Pick a hat, top, bottoms, socks, and necklace and wear them together over your outfit. Tap a piece again to take it off. Buy more pieces in Rewards.</p>
+                  <div id="clothes" class="maker"></div>
+                </div>
+                <div class="studio-card">
+                  <p class="label" id="outfit-label">Outfit</p>
+                  <div id="outfits" class="tiles" role="group" aria-labelledby="outfit-label"></div>
+                </div>
+                <div class="studio-card">
+                  <p class="label maker-title" data-i18n="maker.outfitTitle">Outfit maker</p>
+                  <p id="outfit-maker-note" class="note"></p>
+                  <div id="outfit-maker" class="maker" hidden></div>
+                </div>
+                <div class="studio-card">
+                  <p class="label" id="costume-label" data-i18n="studio.costume">Holiday costume</p>
+                  <div id="costumes" class="segment" role="group" aria-labelledby="costume-label"></div>
+                  <p class="note" data-i18n="studio.costumeNote">Fall leaves and Elf are free. Buy more costumes in Rewards. Angels can fly: press jump again in the air.</p>
+                </div>
+                <div class="studio-card">
+                  <p class="label" id="police-label" data-i18n="studio.police">Play as police</p>
+                  <div class="row">
+                    <button id="police" type="button" class="toggle" aria-pressed="false" aria-labelledby="police-label" data-i18n="studio.policeOff">Police off</button>
+                  </div>
+                  <p class="note" data-i18n="studio.policeNote">A navy police uniform and cap with a gold star badge. In the prison you wear it instead of the stripes. Turn it off to get your own outfit back.</p>
+                </div>
+              </div>
+              <div id="studio-panel-body" class="studio-panel" role="tabpanel" aria-labelledby="studio-tab-body" hidden>
+                <div class="studio-card">
+                  <p class="label">Starter looks</p>
+                  <div id="presets" class="row"></div>
+                </div>
+                <div class="studio-card">
+                  <p class="label" id="body-label">Girl or boy</p>
+                  <div id="bodies" class="segment" role="group" aria-labelledby="body-label"></div>
+                  <p class="label" id="age-label">Age</p>
+                  <div id="ages" class="segment" role="group" aria-labelledby="age-label"></div>
+                  <p class="label" id="shape-label" data-i18n="studio.shape">Body shape</p>
+                  <div id="body-shapes" class="segment" role="group" aria-labelledby="shape-label"></div>
+                  <p class="label" id="hands-label" data-i18n="studio.hands">Hands</p>
+                  <div id="hands" class="segment" role="group" aria-labelledby="hands-label"></div>
+                </div>
+                <div class="studio-card">
+                  <p class="label" id="skin-label">Skin tone</p>
+                  <div id="skin-swatches" class="row" role="group" aria-labelledby="skin-label"></div>
+                </div>
+              </div>
+              <div id="studio-panel-more" class="studio-panel" role="tabpanel" aria-labelledby="studio-tab-more" hidden>
+                <div class="studio-card">
+                  <p class="label" id="dance-label" data-i18n="studio.dance">Level-up dance</p>
+                  <div id="dances" class="segment" role="group" aria-labelledby="dance-label"></div>
+                  <p class="note" data-i18n="studio.danceNote">Your avatar does this dance when you reach a new level.</p>
+                </div>
+                <div class="studio-card">
+                  <p class="label" id="song-label" data-i18n="studio.song">Course music</p>
+                  <div id="songs" class="segment" role="group" aria-labelledby="song-label"></div>
+                  <p class="note" data-i18n="studio.songNote">Plays while you bounce. Buy more songs in Rewards.</p>
+                </div>
+                <div class="studio-card">
+                  <p class="label" id="quality-label">Graphics</p>
+                  <div id="quality" class="segment" role="group" aria-labelledby="quality-label">
+                    <button type="button" data-quality="high" aria-pressed="true">High</button>
+                    <button type="button" data-quality="low" aria-pressed="false">Low</button>
+                  </div>
+                  <p id="quality-note" class="note">Bloom, glow, film grain, a vignette, and sharper shadows.</p>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-        <p class="label" id="hair-style-label" data-i18n="studio.hairStyle">Hair style</p>
-        <div id="hair-styles" class="segment" role="group" aria-labelledby="hair-style-label"></div>
-        <p class="note" data-i18n="studio.hairNote">Buy more hair styles and colors in Rewards.</p>
-        <p class="label" id="outfit-label">Outfit</p>
-        <div id="outfits" class="tiles" role="group" aria-labelledby="outfit-label"></div>
-        <p class="label" id="costume-label" data-i18n="studio.costume">Holiday costume</p>
-        <div id="costumes" class="segment" role="group" aria-labelledby="costume-label"></div>
-        <p class="note" data-i18n="studio.costumeNote">Fall leaves and Elf are free. Buy more costumes in Rewards. Angels can fly: press jump again in the air.</p>
-        <p class="label" id="police-label" data-i18n="studio.police">Play as police</p>
-        <div class="row">
-          <button id="police" type="button" class="toggle" aria-pressed="false" aria-labelledby="police-label" data-i18n="studio.policeOff">Police off</button>
-        </div>
-        <p class="note" data-i18n="studio.policeNote">A navy police uniform and cap with a gold star badge. In the prison you wear it instead of the stripes. Turn it off to get your own outfit back.</p>
-        <p class="label" id="skin-label">Skin tone</p>
-        <div id="skin-swatches" class="row" role="group" aria-labelledby="skin-label"></div>
-        <p class="label" data-i18n="studio.accessory">Accessories</p>
-        <div id="accessories" class="row">
-          <button id="bow" type="button" class="toggle" aria-pressed="false">Bow off</button>
-          <button id="necklace" type="button" class="toggle" aria-pressed="false">Necklace off</button>
-          <button id="headband" type="button" class="toggle" aria-pressed="false">Headband off</button>
-          <button id="bracelet" type="button" class="toggle" aria-pressed="false">Bracelet off</button>
-        </div>
-        <p class="label" id="held-label" data-i18n="studio.held">Hold a squishy</p>
-        <div id="held" class="segment" role="group" aria-labelledby="held-label"></div>
-        <p class="note" data-i18n="studio.heldNote">Your avatar holds this while they run.</p>
-        <p class="label" id="dance-label" data-i18n="studio.dance">Level-up dance</p>
-        <div id="dances" class="segment" role="group" aria-labelledby="dance-label"></div>
-        <p class="note" data-i18n="studio.danceNote">Your avatar does this dance when you reach a new level.</p>
-        <p class="label" id="song-label" data-i18n="studio.song">Course music</p>
-        <div id="songs" class="segment" role="group" aria-labelledby="song-label"></div>
-        <p class="note" data-i18n="studio.songNote">Plays while you bounce. Buy more songs in Rewards.</p>
-        <p class="label" id="quality-label">Graphics</p>
-        <div id="quality" class="segment" role="group" aria-labelledby="quality-label">
-          <button type="button" data-quality="high" aria-pressed="true">High</button>
-          <button type="button" data-quality="low" aria-pressed="false">Low</button>
-        </div>
-        <p id="quality-note" class="note">Bloom, glow, film grain, a vignette, and sharper shadows.</p>
       </section>
     </div>
 

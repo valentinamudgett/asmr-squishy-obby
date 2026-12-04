@@ -169,6 +169,11 @@ export const HOME_STYLES = [
     wall: "#f8f6f1", trim: "#c49a6c", window: "#bfe6ff", roof: "#f4f1ea", floor: "#d2b48c", accent: "#3ec6c0",
     flat: true, out: ["pool", "palms"], in: [],
   },
+  {
+    id: "man-terrace", type: "mansion", price: 21000, nameKey: "home.manTerrace", hintKey: "home.manTerraceHint",
+    wall: "#d9d4cc", trim: "#2a2c31", window: "#e8b86a", roof: "#f3f0ea", floor: "#c4a574", accent: "#c9a46a",
+    flat: true, out: ["terraceFront", "terraceCourt", "terraceGarage"], in: [],
+  },
 ];
 
 export function homeStyle(id) {

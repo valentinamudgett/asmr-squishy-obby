@@ -803,10 +803,10 @@ function buildKeeper(scene, graphics) {
     ...defaultLook(),
     body: "boy",
     age: "adult",
-    hair: "short",
+    hair: "wolfcut",
     hairColor: "#8a5a3b",
     skinColor: "#d29a6c",
-    face: "dumpling",
+    face: "glam",
     outfit: BUILDER_OUTFIT.id,
     costume: HARD_HAT.id,
   });

@@ -857,8 +857,8 @@ function addSquishMorph(scene, mesh, food) {
   target.setPositions(squished);
   target.setNormals(normals);
   const manager = new MorphTargetManager(scene);
-  manager.numMaxInfluencers = 1;
   manager.addTarget(target);
+  manager.numMaxInfluencers = 1;
   mesh.morphTargetManager = manager;
   mesh.refreshBoundingInfo();
   return target;

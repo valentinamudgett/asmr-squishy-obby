@@ -16,9 +16,9 @@ export const ROLE_AGES = {
 /** The baby is a kid avatar shrunk this far. */
 export const BABY_SCALE = 0.62;
 
-const BABY_OUTFITS = ["overalls", "pinafore", "hoodie"];
-const BABY_FACES = ["dumpling", "grin", "sleepy", "smile"];
-const BABY_HAIR = ["buns", "short", "waves"];
+const BABY_OUTFITS = ["y2k", "butterfly", "skater"];
+const BABY_FACES = ["glam", "starry", "winkblush", "cocoa"];
+const BABY_HAIR = ["curlybuns", "pigtails", "bowpigtails"];
 const SQUISHIES = HELD_FOODS.filter((food) => food.id !== "none").map((food) => food.id);
 const MOVES = DANCES.filter((dance) => dance.id !== "none").map((dance) => dance.id);
 
@@ -51,6 +51,7 @@ export function makeLook(role, rand = Math.random, others = []) {
     held: rand() < (baby ? 0.55 : 0.15) ? (baby ? "blob" : pick(SQUISHIES, rand)) : "none",
     costume: !baby && rand() < 0.15 ? pick(COSTUMES.filter((costume) => costume.id !== "none"), rand).id : "none",
     dance: pick(MOVES, rand),
+    shape: rand() < 0.2 ? "blocky" : "human",
   };
   return cleanLook(look);
 }

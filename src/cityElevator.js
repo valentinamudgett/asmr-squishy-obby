@@ -45,6 +45,8 @@ const LOOKS = {
   garden: { frame: "#3f6b3a", shaft: "#3f6b3a", car: "#f2f0e8", floor: "#6b5a44", door: "#4e7a46", trim: "#a8d08a", ink: "#c8ff9a", panel: "#14200f", glass: "#e3f6dc", carGlass: true, shaftGlass: true, vines: true },
   aquarium: { frame: "#2b6f8f", shaft: "#1d4f6b", car: "#e8f6fb", floor: "#1d4f6b", door: "#3a86a8", trim: "#7fe8ff", ink: "#7fe8ff", panel: "#06202c", glass: "#5fc8e8", carGlass: true, shaftGlass: true, bubbles: true },
   gamer: { frame: "#1a1b22", shaft: "#23242d", car: "#15161c", floor: "#0f1014", door: "#2a2b35", trim: "#ff3fd0", ink: "#3ff0ff", panel: "#08080c", glass: "#3ff0ff", carGlass: false, shaftGlass: false, neon: true },
+  round: { frame: "#c6a15a", shaft: "#e6dfd2", car: "#f4efe6", floor: "#e7e0d4", door: "#c6a15a", trim: "#e8c56a", ink: "#ffe0a0", panel: "#2a241c", glass: "#f3e6c8", carGlass: true, shaftGlass: false, round: true },
+  halo: { frame: "#c6a15a", shaft: "#e6dfd2", car: "#f4efe6", floor: "#e7e0d4", door: "#c6a15a", trim: "#e8c56a", ink: "#ffe0a0", panel: "#2a241c", glass: "#eef4f6", carGlass: true, shaftGlass: true, round: true },
 };
 
 const FAMILY_LOOK = {
@@ -63,8 +65,9 @@ const FAMILY_LOOK = {
   gamer: "gamer",
 };
 
-/** Which elevator look a home theme family gets. */
-export function elevatorLook(fam) {
+/** Which elevator look a home theme family gets. Terrace gets a clear glass cab with gold rings. */
+export function elevatorLook(fam, styleId) {
+  if (styleId === "man-terrace") return "halo";
   return FAMILY_LOOK[fam] ?? "steel";
 }
 
@@ -173,7 +176,20 @@ export function buildElevator(scene, { root, base, mats, shell, solid, spec, loo
   shell.box(W + WALL * 2, 0.14, D + WALL * 2, cx, yt + 0.07, cz, L.frame);
   solid(cx, yt + 0.07, cz, W + WALL * 2, 0.14, D + WALL * 2);
   solid(cx, yb - 0.05, cz, W, 0.1, D);
-  shell.box(W, 0.1, D, cx, yb - 0.05, cz, "#2a2b2e");
+  shell.box(W, 0.1, D, cx, yb - 0.05, cz, L.round ? L.floor : "#2a2b2e");
+  if (L.round && !L.shaftGlass && !low) {
+    const radius = Math.max(W, D) * 0.78;
+    for (let i = 0; i < 18; i += 1) {
+      const ang = (i / 18) * Math.PI * 2;
+      const ox = Math.sin(ang);
+      const oz = Math.cos(ang);
+      if (oz < -0.5 || ox < -0.5) continue;
+      shell.box(0.32, (yt - yb) * 0.96, 0.2, cx + ox * radius, (yb + yt) / 2, cz + oz * radius, L.shaft, { ry: ang });
+    }
+    for (const ang of [0.35, 1.15, 2.15]) {
+      shell.box(0.04, yt - yb - 0.6, 0.04, cx + Math.sin(ang) * (radius - 0.08), (yb + yt) / 2, cz + Math.cos(ang) * (radius - 0.08), L.frame);
+    }
+  }
 
   /* -------- the floor indicator: one texture shared by every landing and the car */
   const indTex = new DynamicTexture("ci-lift-ind", { width: 256, height: 128 }, scene, false);
@@ -257,7 +273,7 @@ export function buildElevator(scene, { root, base, mats, shell, solid, spec, loo
       owned.push(node);
       const leaf = MeshBuilder.CreateBox("ci-lift-door", { width: f.alongX ? doorW / 2 + 0.01 : 0.04, height: DOOR_H, depth: f.alongX ? 0.04 : doorW / 2 + 0.01 }, scene);
       leaf.parent = node;
-      leaf.material = L.shaftGlass ? carGlassMat : mats.get(L.door, 0.02);
+      leaf.material = L.shaftGlass || L.round ? carGlassMat : mats.get(L.door, 0.02);
       leaf.isPickable = false;
       owned.push(leaf);
       if (!low) {
@@ -313,9 +329,15 @@ export function buildElevator(scene, { root, base, mats, shell, solid, spec, loo
   const iw = W - 0.06;
   const id = D - 0.06;
   C.box(iw, 0.12, id, 0, -0.06, 0, L.floor);
-  if (!low) C.box(iw - 0.3, 0.005, id - 0.3, 0, 0.003, 0, L.wood ? "#7a1f24" : lookName === "glass" ? "#d9d2c4" : "#3a3d43");
+  if (!low) C.box(iw - 0.3, 0.005, id - 0.3, 0, 0.003, 0, L.wood ? "#7a1f24" : lookName === "glass" || lookName === "round" ? "#e6dfd4" : "#3a3d43");
   C.box(iw, 0.08, id, 0, CAR_H + 0.04, 0, L.car);
   C.box(iw * 0.6, 0.02, id * 0.6, 0, CAR_H - 0.01, 0, "#fff6e0", { glow: 1 });
+  if (L.round) {
+    const dia = Math.min(iw, id) * 0.96;
+    C.cyl(dia, dia, CAR_H - 0.2, 0, CAR_H / 2, 0, null, { material: carGlassMat, tess: 28 });
+    C.ring(dia * 0.72, 0.055, 0, CAR_H - 0.08, 0, L.trim);
+    C.cyl(dia * 0.38, dia * 0.38, 0.04, 0, CAR_H - 0.03, 0, "#ffbf6a", { glow: 0.9, tess: 20 });
+  }
   const doorSides = new Set(stops.map((s) => s.side));
   const carFace = (name) => {
     const { nx, nz } = FACES[name];

@@ -41,7 +41,7 @@ export function createShopkeepers(scene, graphics, coaster) {
       z: -0.1,
       // In front of the roof's eave, so the roof never hides it.
       bubble: { y: 2.95, z: 1.95 },
-      look: { body: "boy", age: "adult", hair: "short", hairColor: "#8a5a3b", skinColor: "#d29a6c", face: "dumpling", outfit: BUILDER_OUTFIT.id, costume: HARD_HAT.id },
+      look: { body: "boy", age: "adult", hair: "wolfcut", hairColor: "#8a5a3b", skinColor: "#d29a6c", face: "glam", outfit: BUILDER_OUTFIT.id, costume: HARD_HAT.id },
       tool: wrench,
       hello: [t("keeper.partsHello1"), t("keeper.partsHello2"), t("keeper.partsHello3")],
       thanks: t("keeper.partsThanks"),
@@ -53,7 +53,7 @@ export function createShopkeepers(scene, graphics, coaster) {
       x: -0.1,
       z: -0.25,
       bubble: { y: 2.95, z: 2.05 },
-      look: { body: "girl", age: "adult", hair: "buns", hairColor: "#8a5a3b", skinColor: "#ffe0c8", face: "smile", bow: true, outfit: DECORATOR_OUTFIT.id },
+      look: { body: "girl", age: "adult", hair: "messybun", hairColor: "#8a5a3b", skinColor: "#ffe0c8", face: "glam", bow: true, outfit: DECORATOR_OUTFIT.id },
       tool: paintbrush,
       hello: [t("keeper.decorHello1"), t("keeper.decorHello2"), t("keeper.decorHello3")],
       thanks: t("keeper.decorThanks"),

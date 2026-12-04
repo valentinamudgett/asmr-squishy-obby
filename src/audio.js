@@ -138,6 +138,52 @@ export async function createAudio() {
     engine.gain.gain.setTargetAtTime(on ? (0.028 + speed * 0.03) * loudness : 0, now, 0.12);
   }
 
+  // A fountain's trickle: a soft wobbling noise bed with little plips on top, made on first use.
+  let drip = null;
+  function setDrip(level) {
+    const ctx = audioEngine.audioContext ?? audioEngine._audioContext;
+    if (!unlocked || !ctx) return;
+    const near = Math.max(0, Math.min(1, level));
+    const on = near > 0 && audioEngine.volume > 0;
+    if (!drip) {
+      if (!on) return;
+      const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const data = noise.getChannelData(0);
+      for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
+      const source = ctx.createBufferSource();
+      source.buffer = noise;
+      source.loop = true;
+      const band = ctx.createBiquadFilter();
+      band.type = "bandpass";
+      band.frequency.value = 1500;
+      band.Q.value = 0.8;
+      // Swinging the band around makes the hiss babble like running water.
+      const wobble = ctx.createOscillator();
+      wobble.frequency.value = 2.7;
+      const wobbleDepth = ctx.createGain();
+      wobbleDepth.gain.value = 450;
+      wobble.connect(wobbleDepth);
+      wobbleDepth.connect(band.frequency);
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(band);
+      band.connect(gain);
+      gain.connect(ctx.destination);
+      source.start();
+      wobble.start();
+      drip = { gain, next: 0 };
+    }
+    const now = ctx.currentTime;
+    const loud = near * near;
+    drip.gain.gain.setTargetAtTime(on ? loud * 0.035 : 0, now, 0.25);
+    if (!on) return;
+    if (drip.next < now) drip.next = now + Math.random() * 0.15;
+    while (drip.next < now + 0.1) {
+      plip(ctx, drip.next, loud * (0.05 + Math.random() * 0.05));
+      drip.next += 0.12 + Math.random() * 0.5;
+    }
+  }
+
   function unlock() {
     if (!unlockPromise) {
       unlockPromise = audioEngine.unlockAsync().then(() => {
@@ -156,6 +202,8 @@ export async function createAudio() {
     },
     /** City driving. 0 is silent, and anything above idles up to full speed at 1. Loudness scales it per ride. */
     setEngine,
+    /** A fountain trickling nearby. 0 is silent, 1 is standing right next to it. */
+    setDrip,
     unlock,
     /** Loop the start-menu track while a menu is up, and the picked song on the course. */
     setMenuMusic(on) {
@@ -386,6 +434,23 @@ function createTrack(url, volume) {
       element.currentTime = 0;
     },
   };
+}
+
+/** One water drop at `start`: a sine whose pitch flicks up, like a drip landing in a bowl. */
+function plip(ctx, start, level) {
+  const pitch = 650 + Math.random() * 900;
+  const tone = ctx.createOscillator();
+  tone.type = "sine";
+  tone.frequency.setValueAtTime(pitch, start);
+  tone.frequency.exponentialRampToValueAtTime(pitch * 2.1, start + 0.05);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, level), start + 0.004);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.09);
+  tone.connect(gain);
+  gain.connect(ctx.destination);
+  tone.start(start);
+  tone.stop(start + 0.1);
 }
 
 function synthBuffer(seconds, render) {

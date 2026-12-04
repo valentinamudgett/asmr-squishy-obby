@@ -1,8 +1,9 @@
+import { cleanClothes, defaultClothes } from "./clothes.js";
 import { COSTUMES } from "./costumes.js";
 import { DANCES } from "./dances.js";
-import { FACES } from "./faces.js";
+import { cleanFaceParts, CUSTOM_FACE, defaultFaceParts, FACES } from "./faces.js";
 import { t } from "./i18n.js";
-import { OUTFITS } from "./outfits.js";
+import { cleanOutfitParts, CUSTOM_OUTFIT, defaultOutfitParts, OUTFITS } from "./outfits.js";
 import { SONGS } from "./songs.js";
 
 const STORAGE_KEY = "asmr-squishy-obby:v2";
@@ -33,14 +34,75 @@ export const AGES = [
   { id: "adult", label: "Grown-up" },
 ];
 
+/** Smooth human body, or a classic blocky one with box torso, arms, and legs. */
+export const SHAPES = [
+  { id: "human", label: t("shape.human") },
+  { id: "blocky", label: t("shape.blocky") },
+];
+
+/** Simple mitten hands, or open hands with a palm, four fingers, and a thumb. Blocky bodies ignore this. */
+export const HANDS = [
+  { id: "simple", label: t("hands.simple") },
+  { id: "open", label: t("hands.open") },
+];
+
+/** None, the original gold necklace, or the clover. Buttons draw the picture; the name is the label. */
+export const NECKLACES = [
+  { id: "none", label: t("necklace.none") },
+  { id: "classic", label: t("necklace.classic") },
+  { id: "clover", label: t("necklace.clover") },
+];
+
+/** "none", "classic", or "clover". A saved `true` is the original necklace. */
+export function necklaceStyle(value) {
+  if (value === "clover") return "clover";
+  return value === true || value === "classic" ? "classic" : "none";
+}
+
+/** What to store and send. `true` keeps old saves meaning the original necklace. */
+export function necklaceSaved(value) {
+  if (value === "clover") return "clover";
+  return value === true || value === "classic";
+}
+
 export const HAIR_STYLES = [
-  { id: "long", label: t("hair.long") },
-  { id: "short", label: t("hair.short") },
-  { id: "shaggy", label: t("hair.shaggy") },
-  { id: "buns", label: t("hair.buns") },
-  { id: "headphones", label: t("hair.headphones") },
-  { id: "waves", label: t("hair.waves") },
-  { id: "redwaves", label: t("hair.redwaves") },
+  { id: "softwaves", label: t("hair.softwaves") },
+  { id: "straight", label: t("hair.straight") },
+  { id: "wolfcut", label: t("hair.wolfcut") },
+  { id: "layers", label: t("hair.layers") },
+  { id: "curtain", label: t("hair.curtain") },
+  { id: "moneypiece", label: t("hair.moneypiece") },
+  { id: "pigtails", label: t("hair.pigtails") },
+  { id: "lowbun", label: t("hair.lowbun") },
+  { id: "ponywaves", label: t("hair.ponywaves") },
+  { id: "ombrepony", label: t("hair.ombrepony") },
+  { id: "scrunchie", label: t("hair.scrunchie") },
+  { id: "messybun", label: t("hair.messybun") },
+  { id: "braidwaves", label: t("hair.braidwaves") },
+  { id: "fluffycurls", label: t("hair.fluffycurls") },
+  { id: "pinkflower", label: t("hair.pinkflower") },
+  { id: "orangeflower", label: t("hair.orangeflower") },
+  { id: "curlybuns", label: t("hair.curlybuns") },
+  { id: "braidbuns", label: t("hair.braidbuns") },
+  { id: "bowpigtails", label: t("hair.bowpigtails") },
+  { id: "bowwaves", label: t("hair.bowwaves") },
+  { id: "beanie", label: t("hair.beanie") },
+  { id: "capcurls", label: t("hair.capcurls") },
+  { id: "beretbraid", label: t("hair.beretbraid") },
+  { id: "trackwaves", label: t("hair.trackwaves") },
+  { id: "dolltails", label: t("hair.dolltails") },
+  { id: "shortbob", label: t("hair.shortbob") },
+  { id: "halfbow", label: t("hair.halfbow") },
+  { id: "cloudcurls", label: t("hair.cloudcurls") },
+  { id: "flowercrown", label: t("hair.flowercrown") },
+  { id: "bowbangs", label: t("hair.bowbangs") },
+  { id: "clipstraight", label: t("hair.clipstraight") },
+  { id: "bandlong", label: t("hair.bandlong") },
+  { id: "heartside", label: t("hair.heartside") },
+  { id: "capbraids", label: t("hair.capbraids") },
+  { id: "clipbows", label: t("hair.clipbows") },
+  { id: "beretbrown", label: t("hair.beretbrown") },
+  { id: "highbun", label: t("hair.highbun") },
 ];
 
 /** Course squishies the avatar can carry. `none` puts the hand back down. */
@@ -54,24 +116,24 @@ export const HELD_FOODS = [
 
 /** The hair style a body starts with until the player picks another. */
 export function defaultHair(body) {
-  return body === "boy" ? "short" : "long";
+  return body === "boy" ? "wolfcut" : "softwaves";
 }
 
 export const SKIN_SWATCHES = ["#ffe0c8", "#eab892", "#d29a6c", "#a8714a", "#6e4630"];
 
 /** Presets with a `body` also switch girl/boy and hair style; the rest keep the current body. */
 export const PRESETS = [
-  { name: "Classic", face: "grin", hairColor: "#f4e2b8", outfit: "pinafore", skinColor: "#eab892", bow: false },
-  { name: "Dumpling", face: "dumpling", hairColor: "#9fc8ff", outfit: "hoodie", skinColor: "#ffe0c8", bow: true },
-  { name: "Rainbow", face: "wink", hairColor: "rainbow", outfit: "starry", skinColor: "#d29a6c", bow: true },
-  { name: "Sporty", face: "smile", hairColor: "#2e2228", outfit: "sporty", skinColor: "#a8714a", bow: false },
+  { name: "Classic", face: "glam", hairColor: "#f4e2b8", outfit: "y2k", skinColor: "#eab892", bow: false },
+  { name: "Dumpling", face: "glam", hairColor: "#9fc8ff", outfit: "butterfly", skinColor: "#ffe0c8", bow: true },
+  { name: "Rainbow", face: "glam", hairColor: "rainbow", outfit: "skater", skinColor: "#d29a6c", bow: true },
+  { name: "Sporty", face: "glam", hairColor: "#2e2228", outfit: "tennis", skinColor: "#a8714a", bow: false },
   {
     name: t("preset.emo"),
     body: "boy",
-    hair: "shaggy",
-    face: "quiet",
+    hair: "wolfcut",
+    face: "glam",
     hairColor: "#141214",
-    outfit: "inkprint",
+    outfit: "grunge",
     skinColor: "#ffe0c8",
     bow: false,
   },
@@ -80,11 +142,16 @@ export const PRESETS = [
 export function defaultLook() {
   return {
     body: "girl",
-    hair: "long",
+    hair: "softwaves",
     age: "kid",
-    face: "grin",
+    shape: "human",
+    hands: "simple",
+    face: FACES[0].id,
+    faceParts: defaultFaceParts(),
     hairColor: "#f4e2b8",
-    outfit: "pinafore",
+    outfit: OUTFITS[0].id,
+    outfitParts: defaultOutfitParts(),
+    clothes: defaultClothes(),
     skinColor: "#eab892",
     bow: false,
     necklace: false,
@@ -121,13 +188,21 @@ export function cleanLook(data) {
   if (BODIES.some((body) => body.id === data.body)) look.body = data.body;
   look.hair = HAIR_STYLES.some((style) => style.id === data.hair) ? data.hair : defaultHair(look.body);
   if (AGES.some((age) => age.id === data.age)) look.age = data.age;
-  if (FACES.some((face) => face.id === data.face)) look.face = data.face;
+  if (SHAPES.some((shape) => shape.id === data.shape)) look.shape = data.shape;
+  if (HANDS.some((hand) => hand.id === data.hands)) look.hands = data.hands;
+  // The face maker is gone. A saved "custom" face falls back to glam, the free preset.
+  if (data.face === CUSTOM_FACE) look.face = "glam";
+  else if (FACES.some((face) => face.id === data.face)) look.face = data.face;
+  look.faceParts = cleanFaceParts(data.faceParts);
   if (data.hairColor === "rainbow" || isHex(data.hairColor)) look.hairColor = data.hairColor.toLowerCase();
-  if (OUTFITS.some((outfit) => outfit.id === data.outfit)) look.outfit = data.outfit;
+  if (data.outfit === CUSTOM_OUTFIT || OUTFITS.some((outfit) => outfit.id === data.outfit)) look.outfit = data.outfit;
+  look.outfitParts = cleanOutfitParts(data.outfitParts);
+  look.clothes = cleanClothes(data.clothes);
   if (isHex(data.skinColor)) look.skinColor = data.skinColor.toLowerCase();
   if (typeof data.bow === "boolean") look.bow = data.bow;
   if (HELD_FOODS.some((food) => food.id === data.held)) look.held = data.held;
-  for (const key of ["necklace", "headband", "bracelet"]) {
+  look.necklace = necklaceSaved(data.necklace);
+  for (const key of ["headband", "bracelet"]) {
     if (typeof data[key] === "boolean") look[key] = data[key];
   }
   if (COSTUMES.some((costume) => costume.id === data.costume)) look.costume = data.costume;
@@ -145,12 +220,17 @@ export function saveLook(look) {
       body: look.body,
       hair: look.hair,
       age: look.age,
+      shape: look.shape,
+      hands: look.hands,
       face: look.face,
+      faceParts: look.faceParts,
       hairColor: look.hairColor,
       outfit: look.outfit,
+      outfitParts: look.outfitParts,
+      clothes: look.clothes,
       skinColor: look.skinColor,
       bow: look.bow,
-      necklace: look.necklace === true,
+      necklace: necklaceSaved(look.necklace),
       headband: look.headband === true,
       bracelet: look.bracelet === true,
       held: look.held,

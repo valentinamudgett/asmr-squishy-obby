@@ -9,6 +9,7 @@ import {
   Vector4,
 } from "@babylonjs/core";
 import { buildFleetCar, CAR_TYPES } from "./cityCars.js";
+import { HOUSE_GARAGE } from "./cityGarageCarts.js";
 import { treeMesh } from "./cityTrees.js";
 
 /** One material per color, glow, and see-through amount, shared by every city prop. */
@@ -507,6 +508,577 @@ export const OUTSIDE = {
   bridges(k, a, L) {
     k.box(1.4, 0.12, 6, -L.w / 2 - 1.5, L.h * 0.55, L.d * 0.3, "#c9a27a", { ry: Math.PI / 2 });
     k.box(1.4, 0.12, 6, L.w / 2 + 1.5, L.h * 0.55, L.d * 0.5, "#c9a27a", { ry: Math.PI / 2 });
+  },
+  /**
+   * Terrace mansion front, like the photo: a wide stone stair between stepped planter terraces, three
+   * lit cube fountains, a tall round glass entry, flat concrete roofs, and an empty carport. No pool, no car.
+   */
+  terraceFront(k, a, L) {
+    const stone = "#a59e93";
+    const cap = "#bdb6ab";
+    const riser = "#7f786e";
+    const hedge = "#264f2c";
+    const leaves = ["#2f6f3a", "#3d7f44", "#28603a", "#4a8c4c"];
+    const grass = "#1f3f26";
+    const frame = "#1c1e22";
+    const slab = "#e9e5de";
+    const glass = "#c5dbe6";
+    const warm = "#ffd9a0";
+    /** A wall of glass on the front face with a warm room glowing behind it. */
+    const glassWall = (x0, x1, y0, y1, glow = 0.4) => {
+      const w = x1 - x0;
+      const h = y1 - y0;
+      const x = (x0 + x1) / 2;
+      const y = (y0 + y1) / 2;
+      k.box(w, h, 0.04, x, y, -0.1, "#d79a58", { glow });
+      k.box(w, h, 0.03, x, y, -0.2, glass, { alpha: 0.2, glow: 0.05 });
+      const panes = Math.max(1, Math.round(w / 2.4));
+      for (let i = 0; i <= panes; i += 1) k.box(0.09, h, 0.1, x0 + (w * i) / panes, y, -0.2, frame);
+      k.box(w, 0.1, 0.12, x, y0 + 0.05, -0.2, frame);
+      k.box(w, 0.1, 0.12, x, y1 - 0.05, -0.2, frame);
+    };
+    const leafy = (x, z, y, s = 1) => {
+      k.ball(1.3 * s, x, y + 0.45 * s, z, leaves[0], { seg: 7, sy: 0.7 });
+      k.ball(0.95 * s, x + 0.45 * s, y + 0.75 * s, z - 0.2 * s, leaves[1], { seg: 6, sy: 0.75 });
+      k.ball(0.8 * s, x - 0.4 * s, y + 0.7 * s, z + 0.25 * s, leaves[3], { seg: 6, sy: 0.75 });
+    };
+
+    // The tall round glass entry round the front door, open on the street side so you walk straight in.
+    const cz = -1.6;
+    const R = 2.6;
+    const TH = 9.2;
+    const n = 24;
+    const drawn = (i) => {
+      const c = Math.cos(((i + 0.5) / n) * Math.PI * 2);
+      return c >= -0.6 && c <= 0.62;
+    };
+    for (let i = 0; i < n; i += 1) {
+      if (!drawn(i)) continue;
+      const ang = ((i + 0.5) / n) * Math.PI * 2;
+      const pane = 2 * R * Math.sin(Math.PI / n) + 0.02;
+      k.box(pane, TH, 0.04, Math.sin(ang) * R, TH / 2, cz + Math.cos(ang) * R, glass, { alpha: 0.22, glow: 0.1, ry: ang });
+    }
+    for (let i = 0; i < n; i += 1) {
+      if (!drawn(i) && !drawn((i + n - 1) % n)) continue;
+      const ang = (i / n) * Math.PI * 2;
+      k.box(0.08, TH, 0.1, Math.sin(ang) * R, TH / 2, cz + Math.cos(ang) * R, frame, { ry: ang });
+    }
+    k.ring(2 * R, 0.12, 0, 4.6, cz, frame);
+    k.cyl(2 * R + 0.6, 2 * R + 0.6, 0.4, 0, TH + 0.2, cz, frame, { tess: 32 });
+    k.cyl(2 * R + 0.5, 2 * R + 0.5, 0.1, 0, 0.05, cz, cap, { tess: 32 });
+    for (let i = 0; i < 6; i += 1) {
+      const ang = (i / 6) * Math.PI * 2 + 0.3;
+      k.cyl(0.18, 0.18, 0.02, Math.sin(ang) * 1.9, TH - 0.01, cz + Math.cos(ang) * 1.9, warm, { glow: 1, tess: 10 });
+    }
+    // Warm wood behind the glass, beside and above the door porch.
+    for (const side of [-1, 1]) k.box(R - 1.4, TH, 0.04, side * (1.4 + (R - 1.4) / 2), TH / 2, -0.03, "#b4875c", { glow: 0.2 });
+    k.box(2.8, TH - 3.7, 0.04, 0, 3.7 + (TH - 3.7) / 2, -0.03, "#b4875c", { glow: 0.2 });
+    // Two hanging ring lights, one above the other.
+    for (const [d, y] of [[2.0, 6.9], [1.4, 5.7]]) {
+      k.ring(d, 0.09, 0, y, cz, "#2a2c31");
+      k.ring(d - 0.05, 0.04, 0, y - 0.06, cz, warm, { glow: 0.9 });
+      for (let i = 0; i < 3; i += 1) {
+        const ang = (i / 3) * Math.PI * 2 + (d > 1.8 ? 0 : 1);
+        k.box(0.02, TH - y, 0.02, Math.sin(ang) * (d / 2), (TH + y) / 2, cz + Math.cos(ang) * (d / 2), "#2a2c31");
+      }
+    }
+    // A smooth front instead of rows of little windows: big warm glass downstairs and up, a strip on top.
+    for (const side of [-1, 1]) {
+      k.box(L.w / 2 - 2.9, L.h, 0.1, side * (2.9 + (L.w / 2 - 2.9) / 2), L.h / 2, -0.03, slab);
+      k.box(8.1, L.h * 0.7, 0.1, side * (L.w / 2 + 4), L.h * 0.35, L.d * 0.05 - 0.05, stone);
+      k.box(6, 2.6, 0.04, side * (L.w / 2 + 4), L.h * 0.42, L.d * 0.05 - 0.12, "#d79a58", { glow: 0.35 });
+      k.box(6.1, 2.7, 0.06, side * (L.w / 2 + 4), L.h * 0.42, L.d * 0.05 - 0.15, glass, { alpha: 0.2 });
+    }
+    k.box(5.8, L.h - TH - 0.4, 0.1, 0, (L.h + TH + 0.4) / 2, -0.03, slab);
+    // Smooth sides too, with long warm windows.
+    const wingH = L.h * 0.7;
+    for (const side of [-1, 1]) {
+      const wx = side * (L.w / 2 + 4);
+      k.box(0.1, L.h, L.d, side * (L.w / 2 + 0.03), L.h / 2, L.d / 2, slab);
+      k.box(0.1, wingH, L.d * 0.8, side * (L.w / 2 + 8.03), wingH / 2, L.d * 0.45, slab);
+      k.box(8.1, wingH, 0.1, wx, wingH / 2, L.d * 0.85 + 0.03, slab);
+      for (const [x, y, len, h] of [[side * (L.w / 2 + 8.1), 4.4, 10, 2.6], [side * (L.w / 2 + 0.1), 10.3, 14, 1.6]]) {
+        k.box(0.04, h, len, x, y, L.d / 2, "#d79a58", { glow: 0.35 });
+        k.box(0.03, h + 0.1, len + 0.1, x + side * 0.05, y, L.d / 2, glass, { alpha: 0.2 });
+      }
+    }
+    glassWall(-16.6, -4.6, 0.1, 3.8);
+    glassWall(-16.6, -4.6, 4.0, 7.1);
+    glassWall(4.6, 16.6, 4.9, 8.2, 0.35);
+    glassWall(-16.4, -4.6, 9.4, 11.2, 0.25);
+    glassWall(4.6, 16.4, 9.4, 11.2, 0.25);
+    k.box(12, 3.7, 0.06, 10.6, 2.0, -0.1, "#4a4540");
+    k.box(4.6, 0.3, 0.08, 10.6, 2.6, -0.15, "#fff1d0", { glow: 0.8 });
+    k.box(12.4, 0.35, 1.4, 10.6, 8.45, -0.7, slab);
+    // Stone walls either side of the glass, and the flat concrete roofs.
+    for (const side of [-1, 1]) k.box(1.4, L.h, 1.0, side * (R + 1.0), L.h / 2, -0.5, stone);
+    k.box(L.w + 1.2, 0.5, 2.2, 0, L.h + 0.2, -0.8, slab);
+    k.box(13, 0.45, 4.5, -10.6, 7.4, -2.0, slab);
+    k.box(13, 0.08, 0.08, -10.6, 7.15, -4.2, frame);
+    for (let x = -16; x <= -5.5; x += 2.1) k.cyl(0.16, 0.16, 0.02, x, 7.17, -2.4, warm, { glow: 1, tess: 10 });
+
+    // The carport on the right: a flat roof on two thin posts, a concrete pad, and a driveway. No car.
+    // It stops at the garage's left wall (terraceGarage, x 16.2).
+    k.box(8.85, 0.4, 8.6, 11.775, 4.5, -4.2, slab);
+    k.box(8.85, 0.1, 0.1, 11.775, 4.27, -8.45, frame);
+    for (const x of [7.8, 15.9]) k.box(0.25, 4.3, 0.25, x, 2.15, -8.1, frame);
+    for (const x of [10.2, 14.4]) for (const z of [-6, -2.4]) k.cyl(0.2, 0.2, 0.02, x, 4.29, z, warm, { glow: 1, tess: 10 });
+    k.box(8.85, 0.04, 8.6, 11.775, 0.095, -4.2, "#b9b3a8");
+    k.box(9, 0.035, 15.4, 12.6, 0.09, -16.2, "#c3bdb2");
+    for (let z = -22.5; z < -9; z += 2.5) k.box(9, 0.04, 0.05, 12.6, 0.095, z, "#a9a398");
+
+    // Stone planter terraces stepping up toward the house on both sides of the stair.
+    const tiers = [[-19.4, -14.6, 0.4], [-14.6, -9.8, 0.8], [-9.8, -4.4, 1.2]];
+    const bed = (x0, x1, z0, z1, h) => {
+      const w = x1 - x0;
+      const d = z1 - z0;
+      const x = (x0 + x1) / 2;
+      const z = (z0 + z1) / 2;
+      k.box(w, h, d, x, h / 2, z, stone);
+      k.box(w + 0.06, 0.06, d + 0.06, x, h + 0.03, z, cap);
+      k.box(w - 0.4, 0.06, d - 0.4, x, h + 0.05, z, "#2c5a33");
+      k.box(w - 0.5, 0.5, 0.7, x, h + 0.3, z0 + 0.6, hedge);
+      for (let px = x0 + 1; px < x1 - 0.6; px += 1.9) leafy(px, z0 + 2.3 + ((px * 7) % 1) * 0.8, h, 0.8 + ((px * 3) % 1) * 0.4);
+    };
+    for (const [z0, z1, h] of tiers) {
+      bed(-16.5, -2.4, z0, z1, h);
+      bed(2.4, 7.2, z0, z1, h);
+    }
+
+    // The wide stair up the middle, nearly flat so you never trip, with dark risers so it reads as steps.
+    const top = -3.3;
+    const bottom = -19.4;
+    const steps = 12;
+    const run = (top - bottom) / steps;
+    for (let i = 0; i < steps; i += 1) {
+      const z = bottom + (i + 0.5) * run;
+      const h = 0.1 + (i / (steps - 1)) * 0.06;
+      k.box(4.8, h, run, 0, h / 2, z, cap);
+      k.box(4.8, 0.03, 0.08, 0, h + 0.005, z - run / 2 + 0.04, riser);
+    }
+    k.box(6.4, 0.1, 1.6, 0, 0.05, -20.2, stone);
+
+    // Three lit cube fountains on the left side of the stair, one on each terrace.
+    for (const z of [-17.2, -12.2, -7.2]) {
+      k.box(1.25, 0.03, 1.25, -1.85, 0.135, z, "#2a2c31");
+      k.box(0.95, 0.85, 0.95, -1.85, 0.575, z, "#8f8a82");
+      k.box(0.8, 0.04, 0.8, -1.85, 1.0, z, "#f7f4ef", { glow: 0.9 });
+      k.box(0.12, 0.22, 0.12, -1.85, 1.12, z, "#eef6f8", { alpha: 0.6, glow: 0.5 });
+      k.box(0.82, 0.62, 0.02, -1.85, 0.66, z - 0.485, "#eef6f8", { alpha: 0.35, glow: 0.3 });
+    }
+
+    // Dark green grass bands along the street, set in stone.
+    k.box(13.8, 0.04, 4.6, -9.9, 0.04, -21.7, stone);
+    for (let j = 0; j < 4; j += 1) k.box(3.1, 0.05, 4.2, -4.85 - j * 3.35, 0.06, -21.7, grass);
+    k.box(4.6, 0.04, 4.6, 5.3, 0.04, -21.7, stone);
+    k.box(4.2, 0.05, 4.2, 5.3, 0.06, -21.7, grass);
+    for (const [x, z, s] of [[-16, -23.2, 0.7], [-3.6, -23.4, 0.55], [7, -23.3, 0.6]]) leafy(x, z, 0.06, s);
+
+    // Palms either side of the glass entry, and one by the left wing.
+    k.palm(-5.6, -2.6, 1.05);
+    k.palm(5.4, -2.6, 0.95);
+    k.palm(-19.5, -4.5, 1.0);
+  },
+  /**
+   * Terrace backyard, like the photo: a glowing pool on a dark stone deck, two white daybeds, glass
+   * walls downstairs, a long glass balcony with plants spilling over, a wood-slat pergola lounge with
+   * warm lights, palms, and a big glass gym in the corner up a stepping-stone path. No vehicles.
+   */
+  terraceCourt(kit, a, L) {
+    // Laid out as you see it standing in the yard looking at the house, like the photo: +x is to your right.
+    const flip = (o) => (o && (o.ry || o.rz) ? { ...o, ry: o.ry && -o.ry, rz: o.rz && -o.rz } : o);
+    const k = {
+      box: (w, h, d, x, y, z, hex, o) => kit.box(w, h, d, -x, y, z, hex, flip(o)),
+      cyl: (top, bottom, h, x, y, z, hex, o) => kit.cyl(top, bottom, h, -x, y, z, hex, flip(o)),
+      ball: (dm, x, y, z, hex, o) => kit.ball(dm, -x, y, z, hex, flip(o)),
+      palm: (x, z, size) => kit.palm(-x, z, size),
+      plant: (x, z, size, leaf) => kit.plant(-x, z, size, leaf),
+    };
+    const z0 = L.d;
+    const f = z0 + 0.06;
+    const darkStone = "#3e3b38";
+    const deck = "#3a3836";
+    const coping = "#2c2a29";
+    const white = "#eeeae3";
+    const black = "#1a1c20";
+    const glass = "#d8ecf4";
+    const warm = "#d79a58";
+    const lamp = "#ffd9a0";
+    const wood = "#8a5a32";
+    const woodLight = "#b98a5a";
+    const leaves = ["#3f8a4a", "#4e9a52", "#5fae5a", "#2f7a3e"];
+    const hash = (v) => Math.abs(Math.sin(v * 12.9898) * 43758.5453) % 1;
+
+    // The back wall: dark stone downstairs and white upstairs, so the street-side window grid doesn't show.
+    k.box(L.w + 0.1, 4.3, 0.1, 0, 2.15, z0 + 0.03, darkStone);
+    k.box(L.w + 0.1, L.h - 4.3, 0.1, 0, 4.3 + (L.h - 4.3) / 2, z0 + 0.03, white);
+    /** A wall of glass with a warm room glowing behind it. */
+    const glassWall = (x0, x1, y0, y1, glow) => {
+      const w = x1 - x0;
+      const h = y1 - y0;
+      const x = (x0 + x1) / 2;
+      const y = (y0 + y1) / 2;
+      k.box(w, h, 0.04, x, y, f + 0.04, warm, { glow });
+      k.box(w, h, 0.03, x, y, f + 0.14, glass, { alpha: 0.2, glow: 0.05 });
+      const panes = Math.max(1, Math.round(w / 2.4));
+      for (let i = 0; i <= panes; i += 1) k.box(0.09, h, 0.1, x0 + (w * i) / panes, y, f + 0.14, black);
+      k.box(w, 0.1, 0.12, x, y0 + 0.05, f + 0.14, black);
+      k.box(w, 0.1, 0.12, x, y1 - 0.05, f + 0.14, black);
+    };
+
+    // Downstairs: big sliding glass walls, a white sofa and hanging lamps glowing inside.
+    glassWall(-5.2, 16.6, 0.1, 3.9, 0.45);
+    k.box(3.4, 0.55, 0.02, 9.6, 0.45, f + 0.09, "#f3efe6");
+    k.box(3.4, 0.4, 0.02, 9.6, 0.9, f + 0.08, "#e7dccb");
+    k.box(1.2, 0.4, 0.02, 1.2, 0.35, f + 0.09, "#2a2c31");
+    for (const x of [-1.2, 12.8]) k.ball(0.7, x, 0.75, f + 0.09, "#2f6a38", { seg: 6, sz: 0.05 });
+    for (const x of [7.4, 9.6, 11.8]) {
+      k.box(0.015, 0.8, 0.015, x, 3.4, f + 0.09, black);
+      k.ball(0.3, x, 2.95, f + 0.09, "#fff1d0", { glow: 1, seg: 8, sz: 0.2 });
+    }
+    // The yard door, lined up with the yard door spot in city.js: a framed slider, a brass pull, and a mat.
+    for (const x of [-5.05, -3.35]) k.box(0.08, 2.6, 0.06, x, 1.4, f + 0.2, black);
+    k.box(1.78, 0.08, 0.06, -4.2, 2.7, f + 0.2, black);
+    k.box(0.04, 0.7, 0.05, -3.5, 1.2, f + 0.24, "#c9a46a");
+    k.box(1.6, 0.012, 0.9, -4.2, 0.11, z0 + 0.9, "#3a332c");
+
+    // The long balcony upstairs: white slab, downlights, glass rail.
+    const by = 4.3;
+    k.box(L.w + 0.4, 0.4, 2.8, 0, by, z0 + 1.4, white);
+    for (let x = -15; x <= 15; x += 2.5) k.cyl(0.16, 0.16, 0.02, x, by - 0.21, z0 + 2.0, "#fff1d0", { glow: 1, tess: 10 });
+    k.box(L.w + 0.2, 1.0, 0.04, 0, by + 0.7, z0 + 2.72, glass, { alpha: 0.28, glow: 0.08 });
+    k.box(L.w + 0.3, 0.05, 0.08, 0, by + 1.22, z0 + 2.72, "#c9ced4");
+    for (const side of [-1, 1]) k.box(0.04, 1.0, 2.7, side * (L.w / 2 + 0.15), by + 0.7, z0 + 1.4, glass, { alpha: 0.28, glow: 0.08 });
+    for (const x of [-8.2, -6.8]) {
+      k.box(0.75, 0.25, 1.7, x, by + 0.33, z0 + 1.5, "#f4f1ea");
+      k.box(0.75, 0.5, 0.2, x, by + 0.55, z0 + 0.75, "#f4f1ea", { rx: -0.35 });
+    }
+    k.cyl(0.5, 0.5, 0.45, -7.5, by + 0.42, z0 + 2.0, black, { tess: 12 });
+    // Upstairs: warm windows on the right, dark wood slats on the left.
+    glassWall(-2, 16.6, by + 0.2, 8.2, 0.35);
+    k.box(15, 3.7, 0.05, -9.5, 6.35, f + 0.04, "#4a3324");
+    for (let x = -16.8; x < -2.1; x += 0.3) k.box(0.1, 3.6, 0.05, x, 6.35, f + 0.09, "#6b4a32");
+    // Plants spilling over the right side of the balcony.
+    k.box(13.4, 0.4, 0.4, 9.9, by + 0.4, z0 + 2.45, "#3a3d44");
+    for (let x = 3.4; x < 16.6; x += 0.42) {
+      const drop = 3 + Math.floor(hash(x) * 4);
+      k.ball(0.5, x, by + 0.7, z0 + 2.45, leaves[Math.floor(hash(x + 1) * 4)], { seg: 6 });
+      for (let j = 0; j < drop; j += 1) {
+        const d = 0.42 - j * 0.04;
+        k.ball(d, x + (hash(x + j) - 0.5) * 0.2, by + 0.1 - j * 0.36, z0 + 2.9, leaves[(j + Math.floor(hash(x) * 4)) % 4], { seg: 5 });
+      }
+    }
+    // The flat roof over the upper floor, a strip of windows on top, and more plants over the right edge.
+    k.box(L.w + 0.6, 0.35, 1.6, 0, 8.55, z0 + 0.8, white);
+    for (let x = -15; x <= 15; x += 3) k.cyl(0.14, 0.14, 0.02, x, 8.37, z0 + 1.1, "#fff1d0", { glow: 1, tess: 10 });
+    glassWall(-6, 14, 9.6, 11.2, 0.25);
+    for (let x = 7; x < 16.6; x += 0.5) {
+      k.ball(0.45, x, 8.85, z0 + 1.4, leaves[Math.floor(hash(x + 3) * 4)], { seg: 5 });
+      for (let j = 0; j < 1 + Math.floor(hash(x + 5) * 3); j += 1) k.ball(0.36 - j * 0.05, x, 8.4 - j * 0.32, z0 + 1.68, leaves[j % 4], { seg: 5 });
+    }
+    // A roof terrace on the left: glass rail, a wood shade, and a palm in a planter.
+    k.box(16, 1.0, 0.04, -9, L.h + 1.0, z0 + 0.1, glass, { alpha: 0.28, glow: 0.08 });
+    k.box(16, 0.05, 0.08, -9, L.h + 1.52, z0 + 0.1, "#c9ced4");
+    for (const [x, z] of [[-8.4, z0 - 0.6], [-3.6, z0 - 0.6], [-8.4, z0 - 4.2], [-3.6, z0 - 4.2]]) k.box(0.14, 2.6, 0.14, x, L.h + 1.8, z, wood);
+    k.box(5.4, 0.18, 4.2, -6, L.h + 3.15, z0 - 2.4, wood);
+    k.box(1.6, 0.6, 1.6, -13, L.h + 0.8, z0 - 2.4, "#3a3d44");
+    const roofPalm = k.palm(-13, z0 - 2.4, 0.85);
+    roofPalm.position.y = L.h + 1.05;
+
+    // The pergola lounge on the left: wood-slat wall and roof, warm lights, a white sofa, and a table.
+    const px0 = -16.6;
+    const px1 = -5.2;
+    const pz1 = z0 + 5.6;
+    const ph = 3.7;
+    const pmid = (px0 + px1) / 2;
+    k.box(px1 - px0, 3.8, 0.05, pmid, 2.0, f + 0.04, "#6b4a32");
+    for (let x = px0 + 0.3; x < px1; x += 0.36) k.box(0.12, 3.6, 0.06, x, 1.95, f + 0.08, woodLight);
+    for (const x of [-14.6, -10.9, -7.2]) k.box(0.14, 0.5, 0.08, x, 2.4, f + 0.14, lamp, { glow: 1 });
+    for (const x of [px0 + 0.15, pmid, px1 - 0.15]) k.box(0.22, ph, 0.22, x, ph / 2 + 0.1, pz1 - 0.15, wood);
+    for (const z of [z0 + 0.2, pz1 - 0.15]) k.box(px1 - px0, 0.25, 0.22, pmid, ph + 0.1, z, wood);
+    for (let x = px0 + 0.2; x < px1; x += 0.4) k.box(0.1, 0.12, pz1 - z0, x, ph + 0.3, (z0 + pz1) / 2, woodLight);
+    for (let x = px0 + 1; x < px1 - 0.5; x += 1.4) {
+      for (const z of [z0 + 1.8, z0 + 3.9]) {
+        k.box(0.015, 0.4, 0.015, x, ph - 0.12, z, black);
+        k.ball(0.2, x, ph - 0.36, z, lamp, { glow: 1, seg: 6 });
+      }
+    }
+    k.box(5, 0.4, 0.95, -12.6, 0.3, z0 + 1.0, "#2a2c31");
+    k.box(4.9, 0.18, 0.85, -12.6, 0.59, z0 + 1.0, "#f4f1ea");
+    k.box(5, 0.5, 0.25, -12.6, 0.75, z0 + 0.55, "#f4f1ea");
+    k.box(0.95, 0.4, 2.2, -15.6, 0.3, z0 + 2.55, "#2a2c31");
+    k.box(0.85, 0.18, 2.1, -15.6, 0.59, z0 + 2.55, "#f4f1ea");
+    k.box(0.25, 0.5, 2.2, -16.05, 0.75, z0 + 2.55, "#f4f1ea");
+    for (const [x, hex] of [[-13.8, "#e7d3c4"], [-11.4, "#b7c9dc"]]) k.box(0.5, 0.4, 0.15, x, 0.85, z0 + 0.75, hex);
+    k.box(1.8, 0.35, 0.9, -12.6, 0.28, z0 + 2.6, "#c9c3b8");
+    k.box(2.2, 0.06, 1.0, -7.6, 0.85, z0 + 2.8, woodLight);
+    for (const [x, z] of [[-8.55, 2.4], [-6.65, 2.4], [-8.55, 3.2], [-6.65, 3.2]]) k.box(0.06, 0.75, 0.06, x, 0.45, z0 + z, black);
+    for (const x of [-8.2, -7.0]) {
+      for (const side of [-1, 1]) {
+        const z = z0 + 2.8 + side * 0.8;
+        k.box(0.5, 0.06, 0.5, x, 0.5, z, "#f4f1ea");
+        k.box(0.5, 0.45, 0.06, x, 0.75, z + side * 0.22, "#f4f1ea");
+        k.box(0.04, 0.48, 0.04, x, 0.25, z, black);
+      }
+    }
+    k.cyl(0.6, 0.45, 0.6, -2.6, 0.4, z0 + 5.6, "#2a2c31", { tess: 12 });
+    k.ball(0.9, -2.6, 1.05, z0 + 5.6, leaves[1], { seg: 7, sy: 1.3 });
+
+    // The dark stone deck round a big glowing pool.
+    const P = { x0: -9, x1: 11, z0: z0 + 6.5, z1: z0 + 14 };
+    const X0 = -24;
+    const X1 = 24;
+    const D1 = z0 + 16.5;
+    const pave = (x0, x1, a0, a1) => k.box(x1 - x0, 0.1, a1 - a0, (x0 + x1) / 2, 0.05, (a0 + a1) / 2, deck);
+    pave(X0, X1, z0, P.z0);
+    pave(X0, X1, P.z1, D1);
+    pave(X0, P.x0, P.z0, P.z1);
+    pave(P.x1, X1, P.z0, P.z1);
+    for (let x = X0 + 2.4; x < X1; x += 2.4) {
+      k.box(0.03, 0.012, P.z0 - z0, x, 0.105, (z0 + P.z0) / 2, "#5c5956");
+      k.box(0.03, 0.012, D1 - P.z1, x, 0.105, (P.z1 + D1) / 2, "#5c5956");
+    }
+    const pw = P.x1 - P.x0;
+    const pd = P.z1 - P.z0;
+    const pcx = (P.x0 + P.x1) / 2;
+    const pcz = (P.z0 + P.z1) / 2;
+    k.box(pw, 0.06, pd, pcx, 0.06, pcz, "#1f86d0", { glow: 0.5 });
+    for (let i = 0; i < 6; i += 1) {
+      k.box(pw * (0.5 + hash(i) * 0.4), 0.005, 0.12, pcx + (hash(i + 9) - 0.5) * 4, 0.093, P.z0 + 0.8 + i * 1.15, "#8fe0ff", { alpha: 0.45, glow: 0.6, ry: (hash(i + 4) - 0.5) * 0.3 });
+    }
+    for (let x = P.x0 + 1.5; x < P.x1; x += 3) {
+      k.box(0.3, 0.02, 0.06, x, 0.092, P.z0 + 0.08, "#e8fbff", { glow: 1 });
+      k.box(0.3, 0.02, 0.06, x, 0.092, P.z1 - 0.08, "#e8fbff", { glow: 1 });
+    }
+    k.box(pw + 1, 0.06, 0.5, pcx, 0.12, P.z0 - 0.25, coping);
+    k.box(pw + 1, 0.06, 0.5, pcx, 0.12, P.z1 + 0.25, coping);
+    k.box(0.5, 0.06, pd, P.x0 - 0.25, 0.12, pcz, coping);
+    k.box(0.5, 0.06, pd, P.x1 + 0.25, 0.12, pcz, coping);
+
+    // A tall clipped hedge round the back and sides, so the pool stays private from the streets.
+    k.box(49.2, 1.8, 0.8, 0, 0.9, D1 + 0.4, "#2a5a32");
+    for (const side of [-1, 1]) k.box(0.8, 1.8, D1 - z0 - 3, side * 24.6, 0.9, (z0 + 3 + D1) / 2, "#2a5a32");
+
+    // Two white daybeds on the right, by the pool.
+    for (const x of [13.2, 16.0]) {
+      k.box(2.2, 0.32, 2.0, x, 0.26, z0 + 4.4, "#2a2c31");
+      k.box(2.1, 0.22, 1.9, x, 0.52, z0 + 4.4, "#f7f4ef");
+      k.box(2.1, 0.45, 0.35, x, 0.8, z0 + 3.55, "#f3efe6");
+      for (const side of [-1, 1]) k.box(0.55, 0.35, 0.18, x + side * 0.55, 0.78, z0 + 3.8, "#e7d3c4");
+    }
+
+    // Palms and big leafy plants round the edges.
+    k.palm(-21, z0 + 3.5, 1.3);
+    k.palm(-20.5, z0 + 13, 1.15);
+    k.palm(22.5, z0 + 5, 1.2);
+    k.palm(-12.5, z0 + 15.6, 1.0);
+    for (const [x, z, s] of [[-23, z0 + 8, 1], [-11.5, z0 + 15.8, 0.8], [12.6, z0 + 15.8, 0.9], [23, z0 + 15.5, 0.8], [-17.4, z0 + 7.2, 0.7]]) {
+      k.ball(1.4 * s, x, 0.55 * s, z, leaves[0], { seg: 7, sy: 0.7 });
+      k.ball(1.0 * s, x + 0.5 * s, 0.9 * s, z - 0.2, leaves[1], { seg: 6, sy: 0.75 });
+      k.ball(0.85 * s, x - 0.45 * s, 0.85 * s, z + 0.25, leaves[2], { seg: 6, sy: 0.75 });
+    }
+
+    // A big glass gym in the back right corner, behind the daybeds, its doorway facing the house.
+    const g = { x0: 15.4, x1: 21.8, z0: z0 + 5.7, z1: z0 + 16.3, h: 4.2 };
+    g.door = g.x0 + 3.2;
+    g.doorW = 2.4;
+    // Stepping stones from the back door, along the glass walls and in front of the daybeds, up to the gym.
+    const rocks = ["#9a978f", "#8b8984", "#a9a59c", "#807e79"];
+    const route = [[-4.2, z0 + 2.3], [2, z0 + 2.8], [9, z0 + 2.8], [14.5, z0 + 2.7], [g.door - 0.4, z0 + 2.9], [g.door, g.z0 - 0.3]];
+    let n = 0;
+    for (let i = 0; i < route.length - 1; i += 1) {
+      const [ax, az] = route[i];
+      const [bx, bz] = route[i + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      for (let s = 0.3; s < len; s += 0.55, n += 1) {
+        const side = n % 2 ? 0.2 : -0.2;
+        const x = ax + ((bx - ax) * s) / len - ((bz - az) / len) * side;
+        const z = az + ((bz - az) * s) / len + ((bx - ax) / len) * side;
+        const d = 0.6 + ((n * 37) % 10) * 0.03;
+        k.ball(d, x, 0.1, z, rocks[n % rocks.length], { sy: 0.14 / d, sz: 0.75 + ((n * 53) % 10) * 0.025, ry: n * 1.3, seg: 6 });
+      }
+    }
+    const gw = g.x1 - g.x0;
+    const gd = g.z1 - g.z0;
+    const gcx = (g.x0 + g.x1) / 2;
+    const gcz = (g.z0 + g.z1) / 2;
+    const gymGlass = "#d5e6ee";
+    const steel = "#1a1c20";
+    const gy = 0.1;
+    k.box(gw, 0.04, gd, gcx, gy + 0.02, gcz, "#c4a574");
+    for (const [a0, a1] of [[g.x0, g.door - g.doorW / 2], [g.door + g.doorW / 2, g.x1]]) {
+      k.box(a1 - a0, g.h, 0.04, (a0 + a1) / 2, gy + g.h / 2, g.z0, gymGlass, { alpha: 0.3 });
+    }
+    k.box(g.doorW, g.h - 3, 0.04, g.door, gy + (g.h + 3) / 2, g.z0, gymGlass, { alpha: 0.3 });
+    k.box(g.doorW, 0.1, 0.1, g.door, gy + 3, g.z0, steel);
+    for (const x of [g.x0, g.x1]) k.box(0.04, g.h, gd, x, gy + g.h / 2, gcz, gymGlass, { alpha: 0.3 });
+    k.box(gw, g.h, 0.2, gcx, gy + g.h / 2, g.z1, "#f7f4ef");
+    k.box(gw - 0.8, 2.2, 0.03, gcx, gy + 1.5, g.z1 - 0.12, "#d9eef7", { glow: 0.15 });
+    for (let i = 0; i <= 3; i += 1) k.box(0.1, g.h, 0.1, g.x0 + (gw * i) / 3, gy + g.h / 2, g.z0, steel);
+    for (let i = 0; i <= 5; i += 1) {
+      for (const x of [g.x0, g.x1]) k.box(0.1, g.h, 0.1, x, gy + g.h / 2, g.z0 + (gd * i) / 5, steel);
+    }
+    k.box(gw + 0.7, 0.3, gd + 0.7, gcx, gy + g.h + 0.15, gcz, "#f3f0ea");
+    k.box(gw + 0.74, 0.12, gd + 0.74, gcx, gy + g.h + 0.04, gcz, steel);
+    for (const x of [g.x0 + gw * 0.25, g.x0 + gw * 0.75]) {
+      for (let j = 0; j < 3; j += 1) k.box(1.6, 0.06, 0.4, x, gy + g.h - 0.08, g.z0 + (gd * (j + 0.5)) / 3, "#fff6e0", { glow: 1 });
+    }
+    // Treadmills down one side, bikes and a bench on the other, a dumbbell rack and mats by the mirror.
+    for (const z of [2, 3.6, 5.2, 6.8]) {
+      k.box(1.7, 0.16, 0.75, g.x0 + 1.2, gy + 0.1, g.z0 + z, "#2a2c31");
+      k.box(0.1, 1.1, 0.7, g.x0 + 0.4, gy + 0.6, g.z0 + z, "#3a3d44");
+      k.box(0.03, 0.22, 0.4, g.x0 + 0.46, gy + 1.2, g.z0 + z, "#59f3ff", { glow: 0.7 });
+    }
+    for (const z of [2, 3.6]) {
+      k.box(1.0, 0.08, 0.4, g.x0 + 5.4, gy + 0.05, g.z0 + z, "#2a2c31");
+      k.cyl(0.45, 0.45, 0.08, g.x0 + 5.75, gy + 0.35, g.z0 + z, "#3a3d44", { rx: Math.PI / 2, tess: 12 });
+      k.box(0.08, 0.8, 0.08, g.x0 + 5.2, gy + 0.45, g.z0 + z, "#3a3d44");
+      k.box(0.32, 0.08, 0.28, g.x0 + 5.2, gy + 0.88, g.z0 + z, "#111216");
+    }
+    k.box(0.32, 0.45, 1.2, g.x0 + 5.4, gy + 0.25, g.z0 + 5.6, "#1d1f24");
+    k.box(2.8, 0.9, 0.4, g.x0 + 4.7, gy + 0.45, g.z1 - 0.4, "#3a3d44");
+    for (let i = 0; i < 8; i += 1) k.cyl(0.14, 0.14, 0.3, g.x0 + 3.5 + i * 0.34, gy + 0.95, g.z1 - 0.4, "#1d1f24", { rx: Math.PI / 2, tess: 8 });
+    ["#7dcea0", "#9b8cff", "#ff8fab"].forEach((hex, i) => k.box(0.7, 0.012, 1.8, g.x0 + 0.8 + i * 0.95, gy + 0.05, g.z1 - 1.6, hex));
+    k.ball(0.65, g.x0 + 3, gy + 0.35, g.z1 - 2.8, "#ffd23f", { seg: 10 });
+    k.plant(g.x1 - 0.5, g.z0 + 0.6, 0.65, "#3f8a4a");
+    k.plant(g.x0 + 0.5, g.z1 - 0.6, 0.7, "#3f8a4a");
+  },
+  /**
+   * Terrace mansion garage, just right of the carport, with a driveway from the street. Its
+   * roll-up door opens as you come near and shuts once you're gone. `hooks.solid` makes the
+   * walls something your car and feet bump into; the doorway has no collider.
+   */
+  terraceGarage(k, a, L, s, hooks) {
+    const slab = "#f3f0ea";
+    const frame = "#1c1e22";
+    const x0 = 16.2;
+    const x1 = 25.5;
+    const front = -8.1;
+    const back = 0.9;
+    const top = 5.32;
+    const t = 0.4;
+    const cx = (x0 + x1) / 2;
+    const inW = x1 - x0 - t * 2;
+    const inD = back - front - t * 2;
+    const inZ = (front + back) / 2;
+    const doorW = 6.5;
+    const doorH = 3.4;
+    const pier = (x1 - x0 - doorW) / 2;
+    const wall = (w, h, d, x, y, z) => {
+      k.box(w, h, d, x, y, z, s.wall);
+      hooks?.solid?.(w, h, d, x, y, z);
+    };
+    wall(t, top, back - front, x0 + t / 2, top / 2, inZ);
+    wall(t, top, back - front, x1 - t / 2, top / 2, inZ);
+    wall(inW, top, t, cx, top / 2, back - t / 2);
+    for (const side of [-1, 1]) wall(pier, top, t, cx + side * (doorW / 2 + pier / 2), top / 2, front + t / 2);
+    // The header over the door is only a look: a collider there would block cars at any height.
+    k.box(doorW, top - doorH, t, cx, (top + doorH) / 2, front + t / 2, s.wall);
+    k.box(doorW + 0.3, 0.18, 0.06, cx, doorH + 0.09, front - 0.03, frame);
+    for (const side of [-1, 1]) k.box(0.15, doorH, 0.06, cx + side * (doorW / 2 + 0.075), doorH / 2, front - 0.03, frame);
+    // The flat roof sits a step above the carport's slab, which stops at the garage's left wall.
+    k.box(x1 - x0 + 0.2, 0.36, back - front, cx + 0.1, 5.5, inZ, slab);
+    k.box(inW, 0.04, inD, cx, top - 0.02, inZ, "#ece8e1");
+    k.box(inW, 0.04, inD, cx, 0.08, inZ, "#b9b4ab");
+    for (const side of [-1, 1]) k.box(0.12, 0.012, inD - 2.4, cx + side * 2.5, 0.105, inZ + 0.8, "#f3d24a");
+    for (const z of [inZ - 2.2, inZ + 2.2]) k.box(3, 0.06, 0.36, cx, top - 0.07, z, "#fff6d8", { glow: 1 });
+    k.box(3.4, 1.5, 0.05, cx + 1.9, 2, back - t - 0.03, "#c4a574");
+    k.box(1.6, 0.05, 0.05, cx - 2.4, 1.2, back - t - 0.03, frame);
+    k.box(doorW + 0.6, 0.04, front + L.setback, cx, 0.08, (front - L.setback) / 2, "#a9a49b");
+    for (const side of [-1, 1]) k.box(0.18, 0.05, front + L.setback, cx + side * 3.6, 0.09, (front - L.setback) / 2, "#d9d4cc");
+
+    // The door is slats hung from the top of the doorway that roll up into a drum behind the header.
+    const scene = a.parent.getScene();
+    const door = new TransformNode("city-garage-door", scene);
+    door.parent = a.parent;
+    door.position.set(cx, doorH, front + t + 0.06);
+    const dk = createKit(scene, door, a.mats);
+    const slats = 7;
+    for (let i = 0; i < slats; i += 1) {
+      dk.box(doorW - 0.08, doorH / slats - 0.03, 0.07, 0, -(i + 0.5) * (doorH / slats), 0, i % 2 ? "#e9e6e0" : "#dcd8d0");
+    }
+    dk.box(0.8, 0.07, 0.05, 0, -doorH + 0.35, -0.06, frame);
+    a.cyl(0.62, 0.62, doorW, cx, doorH + 0.32, front + t + 0.36, frame, { rz: Math.PI / 2 });
+
+    const doorX = L.cx - L.fz * cx;
+    const doorZ = L.zf - L.fz * front;
+    let amount = 0;
+    let last = 0;
+    L.animators.push((time, local) => {
+      const dt = Math.min(0.1, Math.max(0, time - last));
+      last = time;
+      // Far enough out that a fast car finds it open by the time it gets there.
+      const near = local ? Math.hypot(local.x - doorX, local.z - doorZ) < 18 : false;
+      const goal = near ? 1 : 0;
+      amount += Math.sign(goal - amount) * Math.min(Math.abs(goal - amount), dt * 2.2);
+      const ease = amount * amount * (3 - 2 * amount);
+      door.scaling.y = Math.max(0.03, 1 - ease);
+    });
+  },
+  /**
+   * A garage on the right of every house. The door faces the street and rolls up as you come
+   * near. Carts park on the stalls, back from the door, so the door never closes through them.
+   */
+  houseGarage(k, a, L, s, hooks) {
+    const g = HOUSE_GARAGE;
+    const frame = "#1c1e22";
+    const x0 = g.x0;
+    const x1 = g.x1;
+    const front = g.z0;
+    const back = g.z1;
+    const t = g.t;
+    const top = g.doorH + 0.5;
+    const cx = (x0 + x1) / 2;
+    const doorW = g.doorW;
+    const doorH = g.doorH;
+    const pier = (x1 - x0 - doorW) / 2;
+    const midZ = (front + back) / 2;
+    const wall = (w, h, d, x, y, z) => {
+      k.box(w, h, d, x, y, z, s.wall);
+      hooks?.solid?.(w, h, d, x, y, z);
+    };
+    wall(t, top, back - front, x0 + t / 2, top / 2, midZ);
+    wall(t, top, back - front, x1 - t / 2, top / 2, midZ);
+    wall(x1 - x0 - t * 2, top, t, cx, top / 2, back - t / 2);
+    for (const side of [-1, 1]) wall(pier, top, t, cx + side * (doorW / 2 + pier / 2), top / 2, front + t / 2);
+    k.box(doorW, top - doorH, t, cx, (top + doorH) / 2, front + t / 2, s.wall);
+    k.box(doorW + 0.2, 0.14, 0.05, cx, doorH + 0.07, front - 0.02, frame);
+    for (const side of [-1, 1]) k.box(0.1, doorH, 0.05, cx + side * (doorW / 2 + 0.05), doorH / 2, front - 0.02, frame);
+    k.box(x1 - x0 + 0.24, 0.2, back - front + 0.16, cx, top + 0.1, midZ, s.roof);
+    const inW = x1 - x0 - t * 2;
+    const inD = back - front - t * 2;
+    k.box(inW, 0.04, inD, cx, 0.02, midZ + t * 0.1, "#b7b2a8");
+    for (const stall of g.stalls) {
+      k.box(0.06, 0.012, 3.4, stall.x - 0.7, 0.05, stall.z, "#f3d24a");
+      k.box(0.06, 0.012, 3.4, stall.x + 0.7, 0.05, stall.z, "#f3d24a");
+    }
+    k.box(doorW * 0.7, 0.04, front + L.setback, cx, 0.02, (front - L.setback) / 2, "#b7b2a8");
+
+    const scene = a.parent.getScene();
+    const door = new TransformNode("city-house-garage-door", scene);
+    door.parent = a.parent;
+    door.position.set(cx, doorH, front + t + 0.05);
+    const dk = createKit(scene, door, a.mats);
+    const slats = 6;
+    for (let i = 0; i < slats; i += 1) {
+      dk.box(doorW - 0.08, doorH / slats - 0.02, 0.06, 0, -(i + 0.5) * (doorH / slats), 0, i % 2 ? "#e7e4de" : "#d4d0c8");
+    }
+    dk.box(0.65, 0.055, 0.04, 0, -doorH + 0.3, -0.045, frame);
+    a.cyl(0.26, 0.26, doorW, cx, doorH + 0.18, front + t + 0.26, frame, { rz: Math.PI / 2 });
+
+    const doorX = L.cx - L.fz * cx;
+    const doorZ = L.zf - L.fz * front;
+    let amount = 0;
+    let last = 0;
+    L.animators.push((time, local) => {
+      const dt = Math.min(0.1, Math.max(0, time - last));
+      last = time;
+      const near = local ? Math.hypot(local.x - doorX, local.z - doorZ) < 16 : false;
+      const goal = near ? 1 : 0;
+      amount += Math.sign(goal - amount) * Math.min(Math.abs(goal - amount), dt * 2.2);
+      const ease = amount * amount * (3 - 2 * amount);
+      door.scaling.y = Math.max(0.03, 1 - ease);
+    });
   },
 };
 

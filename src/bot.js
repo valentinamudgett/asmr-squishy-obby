@@ -367,6 +367,23 @@ function createRunner(scene, graphics, course, regular, onChat, speak, playerInd
   let falls = 0;
   const offset = { x: 0, z: 0 };
   const pose = { x: 0, y: 0, z: 0, sink: 0, facing: 0, airborne: false, moving: false, running: false, hanging: false, trick: null, trickP: 0 };
+  let yawRate = 0;
+  /** Turn toward `target` with a built-up yaw rate, so a new direction arcs instead of snapping. */
+  function easeYaw(current, target, rate, dt) {
+    let error = target - current;
+    while (error > Math.PI) error -= Math.PI * 2;
+    while (error < -Math.PI) error += Math.PI * 2;
+    const want = Math.max(-5.4, Math.min(5.4, error * 2.4));
+    const next = rate + (want - rate) * Math.min(1, dt * 8);
+    let step = next * dt;
+    if (Math.abs(step) > Math.abs(error)) step = error;
+    return { yaw: current + step, rate: next };
+  }
+  function easeFacing(target, dt) {
+    const turned = easeYaw(pose.facing, target, yawRate, dt);
+    pose.facing = turned.yaw;
+    yawRate = turned.rate;
+  }
 
   const topOf = (target) => target.mesh.position.y + target.thickness + 0.02;
   /** A tread still there to stand on. Faded stairs are gone and must not be hopped onto. */
@@ -843,7 +860,7 @@ function createRunner(scene, graphics, course, regular, onChat, speak, playerInd
       const toEnd = (spot) => Math.hypot(spot.x - ahead.x, spot.z - ahead.z);
       const past = jail.i - 1 > yours || (jail.i - 1 === yours && toEnd(pose) < toEnd(near));
       if (gap > jail.lead && steady && past) {
-        pose.facing = Math.atan2(near.x - pose.x, near.z - pose.z);
+        easeFacing(Math.atan2(near.x - pose.x, near.z - pose.z), dt);
         return;
       }
     }
@@ -884,7 +901,7 @@ function createRunner(scene, graphics, course, regular, onChat, speak, playerInd
     pose.x = from.x + (to.x - from.x) * p;
     pose.z = from.z + (to.z - from.z) * p;
     const ground = from.y + (to.y - from.y) * p;
-    if (Math.hypot(to.x - from.x, to.z - from.z) > 0.05) pose.facing = Math.atan2(to.x - from.x, to.z - from.z);
+    if (Math.hypot(to.x - from.x, to.z - from.z) > 0.05) easeFacing(Math.atan2(to.x - from.x, to.z - from.z), dt);
     if (leg.how === "hop") {
       pose.y = ground + 4 * leg.height * p * (1 - p);
       pose.airborne = p < 0.92;
@@ -924,7 +941,7 @@ function createRunner(scene, graphics, course, regular, onChat, speak, playerInd
         p = 0;
       }
     } else if (leg.how === "ride") {
-      pose.facing = jail.plan.zip.at(leg.s, cablePoint);
+      easeFacing(jail.plan.zip.at(leg.s, cablePoint), dt);
       pose.x = cablePoint.x;
       pose.y = cablePoint.y - leg.hang;
       pose.z = cablePoint.z;
@@ -981,7 +998,10 @@ function createRunner(scene, graphics, course, regular, onChat, speak, playerInd
     }
     run.y = y;
     mesh.position.set(x, y + Math.abs(Math.sin(run.time * 14)) * 0.08, z);
-    mesh.rotation.y = Math.atan2(pose.x - x, pose.z - z);
+    const turned = easeYaw(run.yaw ?? mesh.rotation.y, Math.atan2(pose.x - x, pose.z - z), run.yawRate ?? 0, dt);
+    run.yaw = turned.yaw;
+    run.yawRate = turned.rate;
+    mesh.rotation.y = run.yaw;
     mesh.setEnabled(shown);
     if (closing >= 1) restartSection("prisonCaught");
   }
@@ -1089,7 +1109,7 @@ function createRunner(scene, graphics, course, regular, onChat, speak, playerInd
         pose.x = hop.fromX + (toX - hop.fromX) * p;
         pose.z = hop.fromZ + (toZ - hop.fromZ) * p;
         pose.y = hop.fromY + (toY - hop.fromY) * p + 4 * hop.height * p * (1 - p);
-        pose.facing = Math.atan2(toX - hop.fromX, toZ - hop.fromZ);
+        easeFacing(Math.atan2(toX - hop.fromX, toZ - hop.fromZ), dt);
         pose.airborne = p < 0.92 || hop.miss;
         if (hop.trick) {
           pose.trick = hop.trick;
@@ -1111,7 +1131,7 @@ function createRunner(scene, graphics, course, regular, onChat, speak, playerInd
         } else {
           offset.x += (dx / dist) * step;
           offset.z += (dz / dist) * step;
-          pose.facing = Math.atan2(dx, dz);
+          easeFacing(Math.atan2(dx, dz), dt);
           pose.moving = true;
         }
       } else {
@@ -1190,6 +1210,7 @@ function makeRegulars() {
     else bads += 1;
     // Rolled last so the seeded rolls above stay the same as before costumes existed.
     look.costume = rand() < 0.7 ? pick(COSTUMES.filter((costume) => costume.id !== "none"), rand).id : "none";
+    look.shape = rand() < 0.2 ? "blocky" : "human";
     regulars.push({ id, name, look, skill, lane, cap });
   });
   return regulars;

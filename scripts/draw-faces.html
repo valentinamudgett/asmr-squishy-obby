@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Drawn faces</title>
+  </head>
+  <body>
+    <!-- Dev tool: draws the small grid faces as crisp see-through PNGs; scripts/draw-faces.ps1 saves them to public/faces. -->
+    <pre id="out"></pre>
+    <script>
+      const S = 640;
+      const INK = "#1c1214";
+      const BROW = "rgba(78, 48, 42, 0.78)";
+      const p = (v) => v * S;
+
+      function ellipse(ctx, x, y, rx, ry) {
+        ctx.beginPath();
+        ctx.ellipse(p(x), p(y), p(rx), p(ry), 0, 0, Math.PI * 2);
+      }
+
+      function heart(ctx, x, y, s) {
+        ctx.beginPath();
+        ctx.moveTo(p(x), p(y + s * 0.9));
+        ctx.bezierCurveTo(p(x - s * 1.25), p(y + s * 0.1), p(x - s * 0.7), p(y - s * 0.95), p(x), p(y - s * 0.3));
+        ctx.bezierCurveTo(p(x + s * 0.7), p(y - s * 0.95), p(x + s * 1.25), p(y + s * 0.1), p(x), p(y + s * 0.9));
+        ctx.fill();
+      }
+
+      function sparkle(ctx, x, y, s) {
+        ctx.beginPath();
+        for (let i = 0; i < 8; i += 1) {
+          const angle = (i * Math.PI) / 4 - Math.PI / 2;
+          const r = i % 2 ? s * 0.28 : s;
+          ctx.lineTo(p(x + Math.cos(angle) * r), p(y + Math.sin(angle) * r));
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      /** A big glossy eye. `side` is -1 for the eye on the left of the picture; `lid` closes it from the top. */
+      function eye(ctx, { x, y, w, h, side, lid = 0, look = [0, 0], iris = 0.8, shine = "round", lashes = 1 }) {
+        const rx = w / 2;
+        const ry = h / 2;
+        const lidY = y - ry + lid * h;
+        const lidCurve = (path) => {
+          path.moveTo(p(x - rx * 1.1), p(lidY + lid * ry * 0.35));
+          path.quadraticCurveTo(p(x), p(lidY - lid * ry * 0.45), p(x + rx * 1.1), p(lidY + lid * ry * 0.35));
+        };
+        ctx.save();
+        ellipse(ctx, x, y, rx, ry);
+        ctx.clip();
+        if (lid > 0) {
+          ctx.beginPath();
+          lidCurve(ctx);
+          ctx.lineTo(p(x + rx * 1.2), p(y + ry * 1.2));
+          ctx.lineTo(p(x - rx * 1.2), p(y + ry * 1.2));
+          ctx.closePath();
+          ctx.clip();
+        }
+        ctx.fillStyle = "#fcf8f7";
+        ctx.fillRect(p(x - rx), p(y - ry), p(w), p(h));
+        const ix = x + look[0] * rx;
+        const iy = y + ry * 0.1 + look[1] * ry;
+        const irx = rx * iris;
+        const iry = ry * Math.min(0.96, iris + 0.1);
+        const ring = ctx.createLinearGradient(0, p(iy - iry), 0, p(iy + iry));
+        ring.addColorStop(0, "#140b0c");
+        ring.addColorStop(0.5, "#3a2422");
+        ring.addColorStop(1, "#8a5a4c");
+        ctx.fillStyle = ring;
+        ellipse(ctx, ix, iy, irx, iry);
+        ctx.fill();
+        ctx.fillStyle = "rgba(12, 6, 7, 0.9)";
+        ellipse(ctx, ix, iy - iry * 0.08, irx * 0.52, iry * 0.55);
+        ctx.fill();
+        const glow = ctx.createRadialGradient(p(ix), p(iy + iry * 0.75), 0, p(ix), p(iy + iry * 0.75), p(irx * 0.8));
+        glow.addColorStop(0, "rgba(220, 160, 130, 0.55)");
+        glow.addColorStop(1, "rgba(220, 160, 130, 0)");
+        ctx.fillStyle = glow;
+        ellipse(ctx, ix, iy + iry * 0.6, irx * 0.9, iry * 0.5);
+        ctx.fill();
+        const shade = ctx.createLinearGradient(0, p(Math.max(y - ry, lidY)), 0, p(Math.max(y - ry, lidY) + h * 0.3));
+        shade.addColorStop(0, "rgba(45, 22, 26, 0.45)");
+        shade.addColorStop(1, "rgba(45, 22, 26, 0)");
+        ctx.fillStyle = shade;
+        ctx.fillRect(p(x - rx), p(y - ry), p(w), p(h));
+        ctx.fillStyle = "#ffffff";
+        const hx = ix - irx * 0.32;
+        const hy = Math.max(iy - iry * 0.35, lidY + ry * 0.32);
+        if (shine === "heart") heart(ctx, hx, hy, irx * 0.36);
+        else if (shine === "star") sparkle(ctx, hx, hy, irx * 0.5);
+        else {
+          ellipse(ctx, hx, hy, irx * 0.27, iry * 0.25);
+          ctx.fill();
+        }
+        ellipse(ctx, ix + irx * 0.38, iy + iry * 0.42, irx * 0.12, iry * 0.1);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.strokeStyle = INK;
+        ctx.fillStyle = INK;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        const outer = x + side * rx;
+        if (lid > 0) {
+          ctx.lineWidth = p(0.02 * lashes);
+          ctx.beginPath();
+          lidCurve(ctx);
+          ctx.stroke();
+        } else {
+          ctx.lineWidth = p(0.019 * lashes);
+          ctx.beginPath();
+          ctx.ellipse(p(x), p(y + ry * 0.04), p(rx * 1.02), p(ry * 1.02), 0, Math.PI * 1.06, Math.PI * 1.94);
+          ctx.stroke();
+        }
+        // Lash flicks grow out of the lash line near the outer corner and curl outward.
+        ctx.lineWidth = p(0.011 * lashes);
+        for (let i = 0; i < 3; i += 1) {
+          const lean = 0.12 + i * 0.3;
+          let sx = outer - side * rx * (1 - Math.cos(lean));
+          let sy = y + ry * 0.04 - ry * 1.02 * Math.sin(lean);
+          if (lid > 0) {
+            const t = 1 - (1 - Math.cos(lean)) / 2.2;
+            sx = x + side * rx * 1.1 * (2 * t - 1);
+            sy = lidY + lid * ry * 0.35 - 2 * t * (1 - t) * lid * ry * 0.8;
+          }
+          const reach = (1 - i * 0.18) * lashes;
+          ctx.beginPath();
+          ctx.moveTo(p(sx), p(sy));
+          ctx.quadraticCurveTo(p(sx + side * w * 0.1 * reach), p(sy - h * 0.02), p(sx + side * w * 0.16 * reach), p(sy - h * 0.12 * reach));
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 0.6;
+        ctx.lineWidth = p(0.006);
+        ctx.beginPath();
+        ctx.ellipse(p(x), p(y), p(rx * 0.98), p(ry * 0.98), 0, side < 0 ? Math.PI * 0.62 : Math.PI * 0.12, side < 0 ? Math.PI * 0.88 : Math.PI * 0.38);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      /** A closed winking eye bent toward the nose, with lashes at its outer end. */
+      function wink(ctx, { x, y, w, side }) {
+        const point = x - side * w * 0.38;
+        const tips = x + side * w * 0.46;
+        ctx.strokeStyle = INK;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = p(0.02);
+        ctx.beginPath();
+        ctx.moveTo(p(tips), p(y - w * 0.3));
+        ctx.quadraticCurveTo(p(x), p(y - w * 0.16), p(point), p(y + w * 0.02));
+        ctx.quadraticCurveTo(p(x), p(y + w * 0.12), p(tips), p(y + w * 0.2));
+        ctx.stroke();
+        ctx.lineWidth = p(0.01);
+        for (let i = 0; i < 2; i += 1) {
+          const sx = tips - side * w * (0.06 + i * 0.12);
+          const sy = y - w * (0.3 - i * 0.06);
+          ctx.beginPath();
+          ctx.moveTo(p(sx), p(sy));
+          ctx.quadraticCurveTo(p(sx + side * w * 0.1), p(sy - w * 0.06), p(sx + side * w * 0.14), p(sy - w * 0.15));
+          ctx.stroke();
+        }
+      }
+
+      function brow(ctx, x, y, side, worried) {
+        ctx.strokeStyle = BROW;
+        ctx.lineCap = "round";
+        ctx.lineWidth = p(0.009);
+        const inner = x - side * 0.065;
+        const outer = x + side * 0.07;
+        ctx.beginPath();
+        ctx.moveTo(p(inner), p(y + (worried ? -0.018 : 0.008)));
+        ctx.quadraticCurveTo(p(x), p(y - (worried ? 0.01 : 0.018)), p(outer), p(y + (worried ? 0.014 : 0.006)));
+        ctx.stroke();
+      }
+
+      function blush(ctx, x, y, strength) {
+        ctx.save();
+        ctx.translate(p(x), p(y));
+        ctx.scale(1.5, 0.85);
+        const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, p(0.07));
+        glow.addColorStop(0, `rgba(255, 112, 135, ${strength})`);
+        glow.addColorStop(1, "rgba(255, 112, 135, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(-p(0.08), -p(0.08), p(0.16), p(0.16));
+        ctx.restore();
+      }
+
+      function mouth(ctx, kind, x, y) {
+        ctx.save();
+        ctx.translate(p(x), p(y));
+        ctx.scale(1.3, 1.3);
+        ctx.translate(-p(x), -p(y));
+        ctx.lineCap = "round";
+        if (kind === "tiny") {
+          ctx.strokeStyle = "#b25c64";
+          ctx.lineWidth = p(0.008);
+          ctx.beginPath();
+          ctx.moveTo(p(x - 0.02), p(y - 0.003));
+          ctx.quadraticCurveTo(p(x), p(y + 0.01), p(x + 0.02), p(y - 0.003));
+          ctx.stroke();
+        } else if (kind === "smile") {
+          ctx.fillStyle = "#c0525d";
+          ctx.beginPath();
+          ctx.moveTo(p(x - 0.026), p(y - 0.008));
+          ctx.quadraticCurveTo(p(x), p(y - 0.002), p(x + 0.026), p(y - 0.008));
+          ctx.quadraticCurveTo(p(x + 0.022), p(y + 0.03), p(x), p(y + 0.03));
+          ctx.quadraticCurveTo(p(x - 0.022), p(y + 0.03), p(x - 0.026), p(y - 0.008));
+          ctx.fill();
+          ctx.fillStyle = "#f08c96";
+          ellipse(ctx, x, y + 0.02, 0.013, 0.008);
+          ctx.fill();
+        } else if (kind === "ooh") {
+          ctx.fillStyle = "#b44c58";
+          ellipse(ctx, x, y + 0.006, 0.016, 0.02);
+          ctx.fill();
+          ctx.fillStyle = "#e88690";
+          ellipse(ctx, x, y + 0.016, 0.009, 0.006);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function nose(ctx, x, y) {
+        ctx.strokeStyle = "rgba(160, 88, 84, 0.75)";
+        ctx.lineCap = "round";
+        ctx.lineWidth = p(0.009);
+        ctx.beginPath();
+        ctx.moveTo(p(x - 0.012), p(y));
+        ctx.quadraticCurveTo(p(x), p(y + 0.009), p(x + 0.012), p(y));
+        ctx.stroke();
+      }
+
+      // Eyes sit at y 0.42 and x 0.5 ± 0.19, the mouth near y 0.66, matching the framing in src/faces.js.
+      const EYE_Y = 0.42;
+      const EYE_X = 0.19;
+      const FACES = {
+        sweetheart: { left: { shine: "heart" }, right: { shine: "heart" }, brows: "soft", mouth: "smile", blush: 0.45 },
+        heartwink: { left: { shine: "heart" }, right: "wink", brows: "soft", mouth: "tiny", blush: 0.25 },
+        winkooh: { left: { shine: "heart" }, right: "wink", brows: "soft", mouth: "ooh", blush: 0.45 },
+        shysparkle: { left: { shine: "star", look: [0, 0.08] }, right: { shine: "star", look: [0, 0.08] }, brows: "worried", mouth: "tiny", blush: 0.3 },
+        dreamy: { left: { lid: 0.45, look: [-0.28, 0.1], lashes: 1.15 }, right: { lid: 0.45, look: [-0.28, 0.1], lashes: 1.15 }, nose: true },
+        softblush: { left: { lid: 0.34, look: [0, 0.12] }, right: { lid: 0.34, look: [0, 0.12] }, brows: "soft", mouth: "tiny", blush: 0.55 },
+        puppy: { left: { iris: 0.9, w: 0.19, h: 0.2, lashes: 1.3 }, right: { iris: 0.9, w: 0.19, h: 0.2, lashes: 1.3 }, brows: "worried", mouth: "tiny", blush: 0.4 },
+      };
+
+      const out = {};
+      for (const [id, face] of Object.entries(FACES)) {
+        const canvas = document.createElement("canvas");
+        canvas.width = S;
+        canvas.height = S;
+        const ctx = canvas.getContext("2d");
+        if (face.blush) {
+          blush(ctx, 0.5 - EYE_X - 0.02, 0.56, face.blush);
+          blush(ctx, 0.5 + EYE_X + 0.02, 0.56, face.blush);
+        }
+        for (const side of [-1, 1]) {
+          const spec = side < 0 ? face.left : face.right;
+          const x = 0.5 + side * EYE_X;
+          if (spec === "wink") wink(ctx, { x, y: EYE_Y + 0.01, w: 0.17, side });
+          else eye(ctx, { x, y: EYE_Y, w: 0.17, h: 0.19, side, ...spec });
+          if (face.brows) brow(ctx, x, EYE_Y - 0.135, side, face.brows === "worried");
+        }
+        if (face.nose) nose(ctx, 0.5, 0.57);
+        if (face.mouth) mouth(ctx, face.mouth, 0.5, 0.66);
+        out[id] = canvas.toDataURL("image/png");
+      }
+      document.querySelector("#out").textContent = JSON.stringify(out);
+    </script>
+  </body>
+</html>

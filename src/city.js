@@ -13,6 +13,7 @@ import {
 import { earnCoins, refundCoins, spendCoins } from "./coins.js";
 import { FREE_HOME, HOME_STYLES, HOME_TYPES, homeStyle } from "./cityHomes.js";
 import { CARS, carDef, driverSeat, setCarDetail } from "./cityCars.js";
+import { driveGarage, isGolfCart, placeCartModels } from "./cityGarageCarts.js";
 import { bindGarage } from "./cityGarage.js";
 import { createPeople } from "./cityPeople.js";
 import { waterAt } from "./cityWater.js";
@@ -87,6 +88,15 @@ const SHOP = prepareLot({ type: "pizza", cx: 112.5, cz: 37.5, w: 16, d: 12, h: 6
 const PARK = { cx: -112.5, cz: 37.5 };
 /** Left clear of buildings for the sports park (citySports.js). */
 const SPORTS_PARK = { cx: 112.5, cz: 112.5 };
+/** Left clear of buildings for the airport terminal and its parking (cityAirport.js). */
+const AIRPORT = { cx: 112.5, cz: -112.5 };
+/** Left clear for the walk-in shops in cityStores.js. The airport block is not one of these. */
+const STORE_BLOCKS = [
+  { cx: 112.5, cz: -37.5 },
+  { cx: -37.5, cz: 112.5 },
+  { cx: 37.5, cz: 112.5 },
+  { cx: -112.5, cz: -37.5 },
+];
 
 const ROOMS = {
   apartment: { w: 10, d: 8, h: 3.2 },
@@ -165,6 +175,10 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
   let driving = false;
   let action = null;
   let actionLot = null;
+  /** The golf cart you're standing next to inside a home garage. */
+  let garageCart = null;
+  let exitYard = false;
+  let enterYard = false;
   let room = null;
   let bumpWait = 0;
   let honkWait = 0;
@@ -274,7 +288,10 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     const k = createKit(scene, node, mats);
     const a = createKit(scene, lot.anim, mats);
     buildHome(k, a, lot, style);
-    for (const name of style.out) OUTSIDE[name]?.(k, a, lot, style);
+    const hooks = { solid: (w, h, d, lx, y, lz) => lotSolid(lot, w, h, d, lx, y, lz) };
+    if (lot.type === "house") OUTSIDE.houseGarage(k, a, lot, style, hooks);
+    for (const name of style.out) OUTSIDE[name]?.(k, a, lot, style, hooks);
+    parkLotCarts(lot);
     dressLot(k, a, lot, style, mine, style.id === mainId);
     mergeByMaterial(node, lot.holder);
     node.dispose();
@@ -288,6 +305,21 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     lot.holder = null;
     lot.anim = null;
     lot.animators = [];
+    lot.garageCarts = [];
+    for (const made of lot.solids) {
+      const at = carSolids.indexOf(made.rect);
+      if (at >= 0) carSolids.splice(at, 1);
+      made.body.dispose();
+      made.shape.dispose();
+      made.mesh.dispose();
+    }
+    lot.solids = [];
+  }
+
+  /** A wall the shown style adds, in the lot's frame. It goes when the lot shows another style. */
+  function lotSolid(lot, w, h, d, lx, y, lz) {
+    const at = lotPoint(lot, lx, lz);
+    lot.solids.push(solid(w, h, d, at.x, y, at.z));
   }
 
   function buildHome(k, a, lot, style) {
@@ -324,10 +356,10 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
         k.windowBox(8, h * 0.7, d * 0.8, side * (w / 2 + 4), (h * 0.7) / 2, d * 0.45, walls);
         k.box(8.6, 0.4, d * 0.8 + 0.6, side * (w / 2 + 4), h * 0.7 + 0.2, d * 0.45, style.roof);
       }
-      k.box(12, 0.4, 4, 0, 5, -2, style.trim);
-      for (const x of [-5.4, -1.8, 1.8, 5.4]) k.cyl(0.6, 0.7, 5, x, 2.5, -3.6, "#ffffff");
-      for (const side of [-1, 1]) {
-        k.box(18, 1.2, 1, side * 15, 0.6, -setback + 1.2, "#3f7a3a");
+      if (style.id !== "man-terrace") {
+        k.box(12, 0.4, 4, 0, 5, -2, style.trim);
+        for (const x of [-5.4, -1.8, 1.8, 5.4]) k.cyl(0.6, 0.7, 5, x, 2.5, -3.6, "#ffffff");
+        for (const side of [-1, 1]) k.box(18, 1.2, 1, side * 15, 0.6, -setback + 1.2, "#3f7a3a");
       }
     }
     if (lot.type === "house") {
@@ -344,7 +376,11 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
       k.box(0.12, 1.8, 0.12, -4.1, 0.9, -setback + 1.55, "#7a4e2d");
       k.box(0.12, 1.8, 0.12, -0.7, 0.9, -setback + 1.55, "#7a4e2d");
     } else {
-      name.place(0, lot.type === "hotel" ? 4.4 : lot.type === "mansion" ? 6 : 4.2, lot.type === "mansion" ? -4.05 : -0.6);
+      name.place(
+        style.id === "man-terrace" ? -14 : 0,
+        lot.type === "hotel" ? 4.4 : lot.type === "mansion" ? 6 : 4.2,
+        style.id === "man-terrace" ? -2 : lot.type === "mansion" ? -4.05 : -0.6,
+      );
     }
     lot.signs.push(name);
     if (!mine) {
@@ -357,7 +393,8 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
         "#ffffff",
         "#e23b4a",
       );
-      const x = Math.min(w / 2 + 3, BLOCK_HALF - 4);
+      // Cozy Mansion's garage driveway runs where the sign usually goes, so it stands on the left.
+      const x = style.id === "man-terrace" ? -17 : Math.min(w / 2 + 3, BLOCK_HALF - 4);
       sale.place(x, 1.9, -setback + 1.2);
       k.box(0.14, 2.4, 0.14, x - 1.8, 1.2, -setback + 1.25, "#ffffff");
       k.box(0.14, 2.4, 0.14, x + 1.8, 1.2, -setback + 1.25, "#ffffff");
@@ -410,8 +447,9 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     body.shape = shape;
     body.setMassProperties({ mass: 0 });
     body.disablePreStep = true;
-    if (forCar) carSolids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
-    return { mesh, body, shape };
+    const rect = forCar ? { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 } : null;
+    if (rect) carSolids.push(rect);
+    return { mesh, body, shape, rect };
   }
 
   function carOnly(x, z, half) {
@@ -479,7 +517,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
         }
         if (park) buildPark(k, cx, cz, look);
         else if (shop) buildShop(k, holder);
-        else if (!home && !(SPORTS_PARK.cx === cx && SPORTS_PARK.cz === cz)) buildBlock(k, cx, cz, rand);
+        else if (!home && !(SPORTS_PARK.cx === cx && SPORTS_PARK.cz === cz) && !(AIRPORT.cx === cx && AIRPORT.cz === cz) && !STORE_BLOCKS.some((block) => block.cx === cx && block.cz === cz)) buildBlock(k, cx, cz, rand);
       }
     }
 
@@ -604,12 +642,28 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     node.position.set(OX + lot.cx, OY, OZ + lot.zf);
     node.rotation.y = lot.fz < 0 ? 0 : Math.PI;
     const sk = createKit(scene, node, mats);
-    sk.windowBox(lot.w, lot.h, lot.d, 0, lot.h / 2, lot.d / 2, mats.windows("city-pizza", "#fff6ea", "#e23b4a", "#ffe7a8"), 3);
-    sk.box(lot.w + 0.6, 0.5, lot.d + 0.6, 0, lot.h + 0.25, lot.d / 2, "#e23b4a");
-    for (let x = -lot.w / 2 + 1; x < lot.w / 2; x += 2) {
+    const w = lot.w;
+    const d = lot.d;
+    const h = lot.h;
+    const door = 1.7;
+    const thick = 0.4;
+    const wing = (w - door) / 2;
+    // Hollow shell with a door, so cityStores.js can fill the room. The pizza on the roof stays.
+    sk.box(w - 0.8, 0.05, d - 0.5, 0, 0.06, d / 2, "#f6efe4");
+    sk.box(thick, h, d, -w / 2, h / 2, d / 2, "#fff6ea");
+    sk.box(thick, h, d, w / 2, h / 2, d / 2, "#fff6ea");
+    sk.box(w, h, thick, 0, h / 2, d - thick / 2, "#fff6ea");
+    sk.box(wing, h, thick, -(door / 2 + wing / 2), h / 2, thick / 2, "#fff6ea");
+    sk.box(wing, h, thick, door / 2 + wing / 2, h / 2, thick / 2, "#fff6ea");
+    sk.box(door, h - 2.5, thick, 0, 2.5 + (h - 2.5) / 2, thick / 2, "#fff6ea");
+    sk.box(w + 0.6, 0.5, d + 0.6, 0, h + 0.25, d / 2, "#e23b4a");
+    for (const x of [-w * 0.28, w * 0.28]) sk.box(2.1, 1.5, 0.08, x, 3.3, -0.02, "#ffe7a8", { glow: 0.25 });
+    for (let x = -w / 2 + 1; x < w / 2; x += 2) {
       sk.box(1, 0.1, 1.6, x, 3.2, -0.7, (x / 2) % 2 ? "#e23b4a" : "#ffffff", { rx: -0.35 });
     }
-    sk.box(1.6, 2.4, 0.1, 0, 1.2, -0.06, "#7a4e2d");
+    sk.box(0.14, 2.45, 0.16, -door / 2, 1.22, -0.02, "#7a4e2d");
+    sk.box(0.14, 2.45, 0.16, door / 2, 1.22, -0.02, "#7a4e2d");
+    sk.box(door, 0.14, 0.16, 0, 2.48, -0.02, "#7a4e2d");
     sk.cyl(8, 8, 0.6, 0, lot.h + 3.5, lot.d * 0.4, "#f0b429", { rx: -1.1, tess: 28 });
     sk.cyl(7, 7, 0.62, 0, lot.h + 3.5, lot.d * 0.4, "#e2563b", { rx: -1.1, tess: 28 });
     for (const [x, y] of [[-1.8, 0.8], [1.5, 1.4], [0.2, -0.6], [-0.6, 2.2], [2, -0.8], [-2.2, -1]]) {
@@ -619,8 +673,16 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     const sign = createSign(scene, root, t("city.pizzaSign"), 6, 1.3, "#e23b4a", "#ffffff", 0.8);
     const at = lotPoint(lot, 0, -0.4);
     sign.place(OX + at.x, OY + 4.2, OZ + at.z, lot.fz < 0 ? 0 : Math.PI);
-    const c = lotPoint(lot, 0, lot.d / 2);
-    solid(lot.w, lot.h, lot.d, c.x, lot.h / 2, c.z);
+    const put = (bw, bh, bd, lx, ly, lz) => {
+      const p = lotPoint(lot, lx, lz);
+      solid(bw, bh, bd, p.x, ly, p.z);
+    };
+    put(thick, h, d, -w / 2, h / 2, d / 2);
+    put(thick, h, d, w / 2, h / 2, d / 2);
+    put(w, h, thick, 0, h / 2, d - thick / 2);
+    put(wing, h, thick, -(door / 2 + wing / 2), h / 2, 0);
+    put(wing, h, thick, door / 2 + wing / 2, h / 2, 0);
+    put(door, h - 2.5, thick, 0, 2.5 + (h - 2.5) / 2, 0);
     mergeByMaterial(node, holder);
     node.dispose();
   }
@@ -675,7 +737,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
       const dir = r() < 0.5 ? 1 : -1;
       const person = people.add(1000 + i * 17, { mode: "walk", speed: 1.05 + r() * 0.45 });
       const ring = WALK + dir * 0.18;
-      const walker = { person, block, dir, ring, s: r() * ring * 8, pace: person.speed, heading: 0 };
+      const walker = { person, block, dir, ring, s: r() * ring * 8, pace: person.speed, heading: 0, steer: 0 };
       walkTo(walker);
       person.yaw = walker.heading;
       list.push(walker);
@@ -721,7 +783,9 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
       p.speed += clamp(target - p.speed, -4 * dt, 1.5 * dt);
       walker.s += walker.dir * p.speed * dt;
       walkTo(walker);
-      p.yaw += angleDiff(walker.heading, p.yaw) * Math.min(1, dt * 7);
+      const turned = steerYaw(p.yaw, walker.steer, walker.heading, dt);
+      p.yaw = turned.yaw;
+      walker.steer = turned.rate;
     });
   }
 
@@ -782,6 +846,16 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     return d;
   }
 
+  /** Corner yaw for a pedestrian: the turn builds up, then the body eases, same idea as a car's wheel. */
+  function steerYaw(yaw, rate, target, dt) {
+    const error = angleDiff(target, yaw);
+    const want = clamp(error * 2.4, -5.4, 5.4);
+    const next = rate + (want - rate) * Math.min(1, dt * 8);
+    let step = next * dt;
+    if (Math.abs(step) > Math.abs(error)) step = error;
+    return { yaw: yaw + step, rate: next };
+  }
+
   function buildMarkers() {
     const node = new TransformNode("city-markers", scene);
     node.parent = root;
@@ -798,18 +872,69 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     const pickup = lotPoint(SHOP, 0, -5.2);
     shop.holder.position.set(OX + pickup.x, OY, OZ + pickup.z);
     drop.holder.setEnabled(false);
-    const arrow = new TransformNode("city-arrow", scene);
-    arrow.parent = node;
-    const ak = createKit(scene, arrow, mats);
-    ak.cyl(1.5, 1.5, 0.2, 0, 0, 0.55, "#ffd23f", { tess: 3, ry: -Math.PI / 2, glow: 0.8 });
-    ak.box(0.45, 0.2, 0.9, 0, 0, -0.2, "#ffd23f", { glow: 0.8 });
-    arrow.setEnabled(false);
-    return { shop, drop, arrow, pickup };
+    return { shop, drop, pickup };
   }
 
   function parkAtHome() {
-    const spot = parkingOf(mainLot());
+    const spot = cartPark(mainLot());
     placeCar(spot.x, spot.z, spot.heading);
+  }
+
+  /**
+   * Where a parked golf cart sits: inside the home's drive-in garage when it has one,
+   * otherwise on the side lawn of a mansion, and on the street for every other ride.
+   */
+  function cartPark(lot) {
+    const street = parkingOf(lot);
+    if (!isGolfCart(car.ride.id)) return street;
+    const style = lot.style ?? shownStyle(lot);
+    const spec = driveGarage(lot.type, style?.id);
+    const yaw = lot.fz < 0 ? 0 : Math.PI;
+    const heading = yaw + Math.PI;
+    if (spec) {
+      const stall = spec.stalls.find((spot) => spot.id === car.ride.id) ?? spec.stalls[0];
+      const at = lotPoint(lot, stall.x, stall.z);
+      return { x: at.x, z: at.z, heading };
+    }
+    if (lot.type === "mansion") {
+      const lx = car.ride.id === "familycart" ? 18.2 : 15.2;
+      const at = lotPoint(lot, lx, -7.5);
+      if (!blocked(at.x, at.z, 0.9)) return { x: at.x, z: at.z, heading };
+    }
+    return street;
+  }
+
+  /** Golf carts parked in a lot's garage. The one you own is the real car, so its copy stays hidden. */
+  function parkLotCarts(lot) {
+    lot.garageCarts = [];
+    const spec = driveGarage(lot.type, lot.style?.id);
+    if (!spec || !lot.anim) return;
+    const models = placeCartModels(scene, lot.anim, spec.stalls.map((stall) => ({
+      id: stall.id, x: stall.x, y: lot.type === "mansion" ? 0.1 : 0.03, z: stall.z, heading: Math.PI,
+    })));
+    spec.stalls.forEach((stall, i) => {
+      const at = lotPoint(lot, stall.x, stall.z);
+      lot.garageCarts.push({ id: stall.id, x: at.x, z: at.z, root: models[i].root });
+    });
+    syncGarageDecos();
+  }
+
+  function syncGarageDecos() {
+    const homeType = homeStyle(mainId)?.type;
+    for (const lot of LOTS) {
+      const spec = lot.style ? driveGarage(lot.type, lot.style.id) : null;
+      for (const deco of lot.garageCarts ?? []) {
+        const mine = deco.id === car.ride.id && isGolfCart(car.ride.id);
+        let hide = mine && lot.type === homeType;
+        if (mine && spec?.hide && !hide) {
+          const lx = lot.fz * (lot.cx - car.x);
+          const lz = lot.fz * (lot.zf - car.z);
+          const box = spec.hide;
+          hide = lx > box.x0 && lx < box.x1 && lz > box.z0 && lz < box.z1;
+        }
+        if (deco.root.isEnabled() === hide) deco.root.setEnabled(!hide);
+      }
+    }
   }
 
   function loadCar() {
@@ -879,6 +1004,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     car.speed = 0;
     car.steer = 0;
     syncCar(0);
+    syncGarageDecos();
   }
 
   /** Your car's bump circles: radius and how far each sits ahead and behind the middle. */
@@ -888,7 +1014,19 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
 
   function syncCar(dt) {
     const { root: body, wheels } = car.model;
-    body.position.set(OX + car.x, OY + 0.03 + (car.sunk ?? 0), OZ + car.z);
+    let parkLift = 0;
+    if (!(car.sunk > 0)) {
+      for (const lot of LOTS) {
+        const spec = lot.style ? driveGarage(lot.type, lot.style.id) : null;
+        if (!spec?.hide || lot.type !== "mansion") continue;
+        const lx = lot.fz * (lot.cx - car.x);
+        const lz = lot.fz * (lot.zf - car.z);
+        const box = spec.hide;
+        if (lx > box.x0 && lx < box.x1 && lz > box.z0 && lz < box.z1) parkLift = 0.07;
+      }
+    }
+    car.parkLift = parkLift;
+    body.position.set(OX + car.x, OY + 0.03 + (car.sunk ?? 0) + parkLift, OZ + car.z);
     body.rotation.y = car.heading;
     car.model.body.rotation.z = car.lean;
     car.model.body.rotation.x = car.pitch;
@@ -915,7 +1053,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     return {
       position: new Vector3(
         OX + car.x + cos * seat.x + sin * seat.z,
-        OY + 0.03 + seat.y - SEAT_RISE + FOOT_OFFSET + car.model.body.position.y,
+        OY + 0.03 + (car.parkLift ?? 0) + seat.y - SEAT_RISE + FOOT_OFFSET + car.model.body.position.y,
         OZ + car.z - sin * seat.x + cos * seat.z,
       ),
       heading: car.heading,
@@ -1142,7 +1280,15 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     return { x: at.x, z: at.z, heading: Math.PI / 2 };
   }
 
-  function enterRoom(lot, style) {
+  function yardSpot(lot) {
+    const at = lotPoint(lot, 4.2, lot.d + 2.4);
+    return {
+      position: new Vector3(OX + at.x, OY + GROUND + FOOT_OFFSET + 0.08, OZ + at.z),
+      heading: lot.fz > 0 ? Math.PI : 0,
+    };
+  }
+
+  function enterRoom(lot, style, fromYard = false) {
     clearRoom();
     const low = quality() === "low";
     let inside;
@@ -1153,7 +1299,8 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
       return enterBoxRoom(lot, style);
     }
     room = { lot, style, inside, animators: [], door: inside.door };
-    return { position: inside.spawn.position.clone(), heading: inside.spawn.heading };
+    const spawn = fromYard && inside.yardSpawn ? inside.yardSpawn : inside.spawn;
+    return { position: spawn.position.clone(), heading: spawn.heading };
   }
 
   /** The old one-box room, kept for styles the room builder can't lay out. */
@@ -1310,13 +1457,6 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     markers.shop.ring.position.y = 0.3 + Math.sin(time * 3) * 0.15;
     markers.drop.ring.position.y = 0.3 + Math.sin(time * 3) * 0.15;
     runAddons(dt, time, { foot, local, me, hold, events });
-    const goal = job.phase === "deliver" ? job.target : addonGoal ?? pickup;
-    const away = me ? Math.hypot(goal.x - me.x, goal.z - me.z) : 0;
-    markers.arrow.setEnabled(Boolean(me) && away > 9 && !hold);
-    if (me) {
-      markers.arrow.position.set(OX + me.x, OY + (driving ? 3.2 : 2.9) + Math.sin(time * 3) * 0.08, OZ + me.z);
-      markers.arrow.rotation.y = Math.atan2(goal.x - me.x, goal.z - me.z);
-    }
 
     serve(me);
     showCrowd(dt, time, me);
@@ -1331,12 +1471,22 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
 
     action = null;
     actionLot = null;
+    exitYard = false;
+    enterYard = false;
     if (driving) action = addonAction ?? "carOut";
     else if (room) {
       action = lift?.riding ? null : lift?.action(foot) ?? null;
       for (const door of action || lift?.riding ? [] : room.inside?.exits ?? [room.door]) {
-        if (Math.hypot(foot.x - door.x, foot.z - door.z) < 1.7 && (door.y === undefined || Math.abs(foot.y - door.y) < 1.2)) action = "homeExit";
+        if (Math.hypot(foot.x - door.x, foot.z - door.z) < 1.7 && (door.y === undefined || Math.abs(foot.y - door.y) < 1.2)) {
+          action = "homeExit";
+          exitYard = Boolean(door.yard);
+        }
       }
+      if (!action && !lift?.riding) {
+        garageCart = room.inside?.garageCarts?.find((cart) => Math.hypot(foot.x - cart.x, foot.z - cart.z) < 2.2 && Math.abs(foot.y - cart.y) < 1.6) ?? null;
+        if (garageCart) action = "garageCart";
+      }
+      if (!action && addonAction) action = addonAction;
     } else if (addonAction) action = addonAction;
     else if (!car.sunk && Math.hypot(local.x - car.x, local.z - car.z) < 3) action = "carIn";
     else {
@@ -1347,8 +1497,18 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
           actionLot = lot;
           break;
         }
+        if (lot.style?.id === "man-terrace") {
+          const yard = lotPoint(lot, 4.2, lot.d + 1.7);
+          if (Math.hypot(local.x - yard.x, local.z - yard.z) < 2.2) {
+            action = owned.has(lot.style.id) ? "homeEnter" : "homeTour";
+            actionLot = lot;
+            enterYard = true;
+            break;
+          }
+        }
       }
     }
+    syncGarageDecos();
     return events;
   }
 
@@ -1375,6 +1535,26 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
       if (car.ride.bell) return { toast: t("toast.cityRide"), next: t("toast.cityRideKeys") };
       return { toast: t("toast.cityDrive"), next: t("toast.cityDriveKeys") };
     }
+    if (action === "garageCart" && garageCart && room) {
+      const id = garageCart.id;
+      const lot = room.lot;
+      clearRoom();
+      if (car.ride.id !== id) {
+        car.ride = carDef(id);
+        try {
+          localStorage.setItem(CAR_KEY, id);
+        } catch {
+          // Private mode: the pick lasts until you reload.
+        }
+        buildMyCar();
+      }
+      const park = cartPark(lot);
+      placeCar(park.x, park.z, park.heading);
+      driving = true;
+      syncCar(0);
+      const seat = seatPose();
+      return { spot: { position: seat.position, heading: seat.heading }, toast: t("toast.cityDrive"), next: t("toast.cityDriveKeys") };
+    }
     if (action === "carOut") {
       driving = false;
       car.speed = 0;
@@ -1387,7 +1567,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     if ((action === "homeEnter" || action === "homeTour") && actionLot) {
       const style = actionLot.style;
       if (actionLot === touring) touring = null;
-      const spot = enterRoom(actionLot, style);
+      const spot = enterRoom(actionLot, style, enterYard);
       const mine = owned.has(style.id);
       return {
         spot,
@@ -1402,7 +1582,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     if (action === "homeExit" && room) {
       const lot = room.lot;
       clearRoom();
-      return { spot: doorSpot(lot, true) };
+      return { spot: exitYard ? yardSpot(lot) : doorSpot(lot, true) };
     }
     return null;
   }
@@ -1425,7 +1605,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     clearRoom();
     driving = false;
     touring = null;
-    const park = parkingOf(lot);
+    const park = cartPark(lot);
     placeCar(park.x, park.z, park.heading);
     return arrive;
   }
@@ -1449,7 +1629,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     /** Your car: x, z, heading, speed, ride (from CARS), and model (its body node seats people). */
     car,
     targets,
-    places: { pizza: markers.pickup, park: { x: PARK.cx - 14, z: PARK.cz - Math.sign(PARK.cz) * (BLOCK_HALF - 2) }, sports: { x: SPORTS_PARK.cx, z: SPORTS_PARK.cz } },
+    places: { pizza: markers.pickup, park: { x: PARK.cx - 14, z: PARK.cz - Math.sign(PARK.cz) * (BLOCK_HALF - 2) }, sports: { x: SPORTS_PARK.cx, z: SPORTS_PARK.cz }, airport: { x: AIRPORT.cx, z: AIRPORT.cz } },
     get active() {
       return active;
     },
@@ -1529,6 +1709,10 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     get engine() {
       if (active && trip) return trip.engine ?? 0;
       return active && driving ? Math.min(1, Math.abs(car.speed) / car.ride.drive.top) : 0;
+    },
+    /** 0 to 1, how close you are to a trickling fountain inside a home. 0 outside. */
+    get drip() {
+      return active && !trip && room?.inside?.drip && roomFoot ? room.inside.drip(roomFoot) : 0;
     },
     /** Adds an add-on: `factory(host)` returns { update, goal, action, act, mapPlaces, moved, leave }. */
     use(factory) {
@@ -1962,7 +2146,7 @@ export function bindCity(city, { coins, blip, onCoins, onToast, onSpot }) {
 function prepareLot(lot) {
   const fz = lot.cz > 0 ? -1 : 1;
   const zf = lot.cz + fz * BLOCK_HALF - fz * lot.setback;
-  return { ...lot, fz, zf, animators: [], shownKey: "", style: null, holder: null, anim: null, signs: [] };
+  return { ...lot, fz, zf, animators: [], shownKey: "", style: null, holder: null, anim: null, signs: [], solids: [] };
 }
 
 /** A point in a lot's frame (x across the front, z back into the building) in city coordinates. */
