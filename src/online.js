@@ -20,6 +20,15 @@ const STALE_AFTER = 4;
 const NAB_COOLDOWN = 8;
 /** How long a catch waits for the caught player's game to say it counted. */
 const NAB_ANSWER = 5;
+const TROLL_KINDS = ["fling", "explode", "kill"];
+/** Seconds before the same player can troll you again, and before anyone can. Senders wait the first one too. */
+const TROLL_GAP = 20;
+const TROLL_ANY_GAP = 8;
+/** How long a troll waits for the other game to say whether it landed, and the least time between answers to one player. */
+const TROLL_ANSWER = 6;
+const TROLL_REPLY_GAP = 1;
+/** A player who fell to bits stays hidden here this long while their game puts them back, and can't fall again sooner. */
+const DOWN_SECONDS = 2.6;
 export const NAME_MAX = 18;
 export const CHAT_MAX = 120;
 const TRICKS = [null, "front", "back", "spin"];
@@ -80,7 +89,10 @@ export function createOnline(scene, { day, graphics, isNear, onCount, onRoster, 
   const peers = new Set();
   let room = null;
   let actions = null;
-  let profile = { id: playerId(), name: "Player", look: {} };
+  let trollable = true;
+  let profile = { id: playerId(), name: "Player", look: {}, trolls: trollable };
+  let trollHooks = null;
+  let trolledAt = -Infinity;
   let sendTimer = 0;
   let wasAway = true;
   const sample = { x: 0, y: 0, z: 0, facing: 0, sink: 0, flags: 0, trick: null, trickP: 0 };
@@ -103,6 +115,9 @@ export function createOnline(scene, { day, graphics, isNear, onCount, onRoster, 
       friend: room.makeAction("friend"),
       nab: room.makeAction("nab"),
       nabbed: room.makeAction("nabbed"),
+      troll: room.makeAction("troll"),
+      trolled: room.makeAction("trolled"),
+      down: room.makeAction("down"),
     };
     actions.pose.onMessage = (data, { peerId }) => receivePose(peerId, data);
     actions.profile.onMessage = (data, { peerId }) => receiveProfile(peerId, data);
@@ -136,6 +151,38 @@ export function createOnline(scene, { day, graphics, isNear, onCount, onRoster, 
       if (!remote?.nabOpen || now() - remote.nabAt > NAB_ANSWER) return;
       remote.nabOpen = false;
       onCaught?.(remote.figure.name);
+    };
+    // Someone trolled you. Only a player drawn near you can, with a known troll, and not too often.
+    // Your game decides whether it lands, and they hear back either way so they can get their coins back.
+    actions.troll.onMessage = (data, { peerId }) => {
+      const remote = remotes.get(peerId);
+      const kind = data && typeof data === "object" ? data.kind : null;
+      if (!remote || !remote.figure.shown || !TROLL_KINDS.includes(kind)) return;
+      const at = now();
+      if (at - (remote.answeredAt ?? -Infinity) < TROLL_REPLY_GAP) return;
+      remote.answeredAt = at;
+      const fresh = at - (remote.trolledAt ?? -Infinity) >= TROLL_GAP && at - trolledAt >= TROLL_ANY_GAP;
+      const ok = fresh && trollable && Boolean(trollHooks?.onTrolled({ name: remote.figure.name, kind }));
+      if (ok) {
+        remote.trolledAt = at;
+        trolledAt = at;
+      }
+      actions.trolled.send({ kind, ok }, { target: peerId }).catch(warn);
+    };
+    actions.trolled.onMessage = (data, { peerId }) => {
+      const remote = remotes.get(peerId);
+      const open = remote?.trollOpen;
+      if (!open || !data || typeof data !== "object" || data.kind !== open.kind) return;
+      answerTroll(peerId, remote, data.ok === true);
+    };
+    // A player near you fell to bits in their game: their copy here does too, then hides until they're back.
+    actions.down.onMessage = (data, { peerId }) => {
+      const remote = remotes.get(peerId);
+      if (data !== true || !remote?.figure.shown) return;
+      const at = now();
+      if (at - (remote.downAt ?? -Infinity) < DOWN_SECONDS) return;
+      remote.downAt = at;
+      trollHooks?.onDown?.(remote.figure);
     };
     room.onPeerJoin = (peerId) => {
       peers.add(peerId);
@@ -191,8 +238,17 @@ export function createOnline(scene, { day, graphics, isNear, onCount, onRoster, 
     const remote = remotes.get(peerId);
     if (!remote) return;
     remotes.delete(peerId);
+    if (remote.trollOpen) answerTroll(peerId, remote, false);
     remote.figure.dispose();
     onRoster?.();
+  }
+
+  /** A troll you sent landed, didn't, or never got an answer. A miss lets you try that player again straight away. */
+  function answerTroll(peerId, remote, ok) {
+    const { kind } = remote.trollOpen;
+    remote.trollOpen = null;
+    if (!ok) remote.trollSentAt = -Infinity;
+    trollHooks?.onAnswer({ peerId, name: remote.figure.name, kind, ok });
   }
 
   function receivePose(peerId, data) {
@@ -224,6 +280,7 @@ export function createOnline(scene, { day, graphics, isNear, onCount, onRoster, 
     remote.id = typeof data.id === "string" && ID_PATTERN.test(data.id) ? data.id : null;
     remote.figure.setName(cleanName(data.name));
     remote.look = cleanLook(data.look);
+    remote.trollable = data.trolls !== false;
     remote.figure.avatar.apply(remote.look);
     onRoster?.();
   }
@@ -264,17 +321,58 @@ export function createOnline(scene, { day, graphics, isNear, onCount, onRoster, 
           costume: look.costume,
           police: Boolean(look.police),
         },
+        trolls: trollable,
       };
       if (actions && peers.size) actions.profile.send(profile).catch(warn);
     },
+    /** "Let other players troll me". Everyone in the room hears it, so their Trolls panel can say so. */
+    setTrollable(on) {
+      if (trollable === on) return;
+      trollable = on;
+      profile = { ...profile, trolls: on };
+      if (actions && peers.size) actions.profile.send(profile).catch(warn);
+    },
+    /**
+     * `onTrolled({ name, kind })` puts a troll on you and returns whether it landed.
+     * `onAnswer({ peerId, name, kind, ok })` hears back about one you sent.
+     * `onDown(figure)` breaks a player's copy here into pieces when they fall to bits.
+     */
+    listenTrolls(hooks) {
+      trollHooks = hooks;
+    },
+    /** Tells everyone you fell to bits, so your copy in their games does too. */
+    fellDown() {
+      if (actions && peers.size) actions.down.send(true).catch(warn);
+    },
+    /** Where a player is drawn right now (their feet), or null when they aren't drawn here. */
+    positionOf(peerId) {
+      const remote = remotes.get(peerId);
+      return remote?.figure.shown ? remote.figure.avatar.root.position : null;
+    },
+    /** Sends a troll to a player. False when it can't go now: one is still waiting, or you trolled them too recently. */
+    troll(peerId, kind) {
+      const remote = remotes.get(peerId);
+      if (!actions || !remote || !peers.has(peerId) || remote.trollOpen || !TROLL_KINDS.includes(kind)) return false;
+      const at = now();
+      if (at - (remote.trollSentAt ?? -Infinity) < TROLL_GAP) return false;
+      remote.trollSentAt = at;
+      remote.trollOpen = { kind, at };
+      actions.troll.send({ kind }, { target: peerId }).catch(warn);
+      return true;
+    },
     /** Everyone else in the room who has said who they are. */
     players() {
+      const at = now();
       return [...remotes.entries()].map(([peerId, remote]) => ({
         peerId,
         id: remote.id,
         name: remote.figure.name,
         look: remote.look,
         away: remote.away,
+        shown: remote.figure.shown,
+        trollable: remote.trollable !== false,
+        trolling: Boolean(remote.trollOpen),
+        trollWait: Math.max(0, TROLL_GAP - (at - (remote.trollSentAt ?? -Infinity))),
       }));
     },
     isOnline(id) {
@@ -342,9 +440,13 @@ export function createOnline(scene, { day, graphics, isNear, onCount, onRoster, 
     },
     update(dt, camera, time) {
       const at = now();
+      for (const [peerId, remote] of remotes) {
+        if (remote.trollOpen && at - remote.trollOpen.at > TROLL_ANSWER) answerTroll(peerId, remote, false);
+      }
       for (const remote of remotes.values()) {
         const fresh = at - remote.heardAt < STALE_AFTER;
-        remote.figure.setShown(remote.snaps.length > 0 && fresh && !remote.away && isNear(remote.index));
+        const down = at - (remote.downAt ?? -Infinity) < DOWN_SECONDS;
+        remote.figure.setShown(remote.snaps.length > 0 && fresh && !remote.away && !down && isNear(remote.index));
         if (!remote.figure.shown) continue;
         interpolate(remote.snaps, at - VIEW_DELAY, sample);
         pose.x = sample.x;

@@ -604,6 +604,14 @@ export function buildAvatar(scene) {
   return {
     root,
     parts,
+    /** Where the body comes apart when it falls to bits (collapse.js). Whatever else is on the head is hair or a hat. */
+    joints: {
+      head: headNode,
+      skull: [head, face],
+      arms: arms.map((arm) => arm.pivot),
+      legs: legs.map((leg) => leg.pivot),
+      held: [held.root, blaster.root, leftGrip],
+    },
     get height() {
       return height;
     },

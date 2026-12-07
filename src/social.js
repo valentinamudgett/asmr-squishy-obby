@@ -231,6 +231,10 @@ export function bindSocial({ online, bots, ui, onSay, notify }) {
 
   return {
     addLine,
+    /** The saved photo of a friend, or "" for anyone else. */
+    photo(id) {
+      return (id && friends.find((friend) => friend.id === id)?.photo) || "";
+    },
     /** The room changed: someone joined, left, renamed, or changed their look. */
     refresh() {
       for (const player of everyone()) {

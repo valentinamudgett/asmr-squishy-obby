@@ -194,9 +194,11 @@ export function createHalloween(scene, { world, graphics, pads }) {
       return mesh;
     };
     if (pad.role === "checkpoint" || pad.role === "start") {
-      add(kit.pumpkin, -r * 0.7, top, -0.35, 1.25, Math.PI * 0.85, false);
+      const [first] = pad.props?.items ?? [[-r * 0.7, -0.35]];
+      add(kit.pumpkin, first[0], top, first[1], 1.25, Math.PI * 0.85, false);
       // A web strung from the flag pole, where the marker stands.
-      if (pad.role === "checkpoint") add(kit.web, r * 0.75 - 0.32, top + 1.05, 0.5, 0.75, 0, true);
+      const [poleX, poleZ] = pad.props?.pole ?? [r * 0.75, 0.5];
+      if (pad.role === "checkpoint") add(kit.web, poleX - 0.32, top + 1.05, poleZ, 0.75, 0, true);
       return;
     }
     if (r < 1.1 || pad.index % 3 !== 0) return;

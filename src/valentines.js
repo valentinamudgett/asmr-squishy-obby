@@ -197,8 +197,9 @@ export function createValentines(scene, { world, graphics, pads }) {
       return mesh;
     };
     if (pad.role === "checkpoint" || pad.role === "start") {
-      add(kit.balloon, -r * 0.7, top, -0.35, 1.2, 0, false);
-      if (pad.role === "checkpoint") add(kit.rose, -r * 0.62, top, r * 0.45, 1.5, Math.PI * 0.2, true);
+      const [first, second] = pad.props?.items ?? [[-r * 0.7, -0.35], [-r * 0.62, r * 0.45]];
+      add(kit.balloon, first[0], top, first[1], 1.2, 0, false);
+      if (pad.role === "checkpoint") add(kit.rose, second[0], top, second[1], 1.5, Math.PI * 0.2, true);
       return;
     }
     if (r < 1.1 || pad.index % 3 !== 0) return;

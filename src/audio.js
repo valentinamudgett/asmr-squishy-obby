@@ -4,7 +4,21 @@ import butterUrl from "../sounds/butter.mp3?url";
 import crunchUrl from "../sounds/crunch.mp3?url";
 import menuMusicUrl from "../sounds/menu-music.mp3?url";
 import walkingUrl from "../sounds/walking.mp3?url";
+import { mulberry32 } from "./geometry.js";
 import { songById } from "./songs.js";
+
+/**
+ * A recorded wax crunch, if one has been dropped into sounds/ as "waxed butter" (or wax). A "waxed butter"
+ * file wins over a plain wax one. Otherwise a synth crackle stands in.
+ */
+const waxFiles = import.meta.glob(
+  "../sounds/{waxed butter,Waxed butter,Waxed Butter,waxed-butter,waxed_butter,wax}.{mp3,wav,ogg,m4a,webm,aac}",
+  { query: "?url", import: "default", eager: true },
+);
+const waxUrl =
+  Object.entries(waxFiles)
+    .sort(([a], [b]) => /\/wax\.\w+$/.test(a) - /\/wax\.\w+$/.test(b))
+    .map(([, url]) => url)[0] ?? null;
 
 const COOLDOWN_MS = 55;
 const CRUNCH_OFFSET = 0.05;
@@ -28,6 +42,8 @@ export async function createAudio() {
   // Decoded once and shared by every pad's spatial sound.
   const crunchBuffer = await CreateSoundBufferAsync(crunchUrl, {}, audioEngine);
   const butterBuffer = await CreateSoundBufferAsync(butterUrl, {}, audioEngine);
+  const waxBuffer = await CreateSoundBufferAsync(waxUrl ?? waxCrackle(), {}, audioEngine);
+  const gelBuffer = await CreateSoundBufferAsync(gelSquelch(), {}, audioEngine);
   const walking = await CreateSoundAsync("walking", walkingUrl, { loop: true, outBus: effects, volume: 0.6 }, audioEngine);
   const screamBuffer = await synthBuffer(LAVA_SCREAM_SECONDS, renderScream);
   const screamSound = await CreateSoundAsync(
@@ -227,10 +243,11 @@ export async function createAudio() {
     },
     async attachPad(pad) {
       const butter = pad.food === "butter";
-      pad.landOffset = butter ? 0 : CRUNCH_OFFSET;
+      const gel = pad.food === "needoh";
+      pad.landOffset = butter || gel ? 0 : CRUNCH_OFFSET;
       pad.landSound = await CreateSoundAsync(
         `${pad.id}-land`,
-        butter ? butterBuffer : crunchBuffer,
+        pad.wax ? waxBuffer : gel ? gelBuffer : butter ? butterBuffer : crunchBuffer,
         {
           spatialEnabled: true,
           spatialAutoUpdate: true,
@@ -288,7 +305,7 @@ export async function createAudio() {
     /**
      * A synth zap: "pew" for a blaster shot, "thump" when something gets hit, "clank" for metal
      * snapping together, "ding" for an elevator arriving, "horn" for your car, "honk" for traffic behind you,
-     * "bell" for the bike.
+     * "bell" for the bike, "oof" for falling to bits.
      */
     blip(kind) {
       const ctx = audioEngine.audioContext ?? audioEngine._audioContext;
@@ -329,6 +346,29 @@ export async function createAudio() {
           tone.start(start);
           tone.stop(start + 0.9);
         });
+        return;
+      }
+      if (kind === "oof") {
+        const now = ctx.currentTime;
+        // A buzzy voice sliding down, through a vowel-ish filter: a cartoon "oof".
+        const voice = ctx.createOscillator();
+        voice.type = "sawtooth";
+        voice.frequency.setValueAtTime(300, now);
+        voice.frequency.exponentialRampToValueAtTime(150, now + 0.3);
+        const vowel = ctx.createBiquadFilter();
+        vowel.type = "bandpass";
+        vowel.frequency.setValueAtTime(650, now);
+        vowel.frequency.exponentialRampToValueAtTime(380, now + 0.3);
+        vowel.Q.value = 3;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.32, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+        voice.connect(vowel);
+        vowel.connect(gain);
+        gain.connect(ctx.destination);
+        voice.start(now);
+        voice.stop(now + 0.36);
         return;
       }
       if (kind === "clank") {
@@ -485,6 +525,87 @@ function peakNormalize(buffer, peak) {
     const data = buffer.getChannelData(channel);
     for (let i = 0; i < data.length; i += 1) data[i] *= gain;
   }
+}
+
+/** Brittle wax giving way: a dull snap, then a shower of tiny bright clicks that thins out. */
+function waxCrackle() {
+  const rate = 44100;
+  const length = Math.ceil(rate * 0.55);
+  const random = mulberry32(0x3a11);
+  const clicks = new Float32Array(length);
+  for (let k = 0; k < 110; k += 1) {
+    const at = Math.floor(length * 0.9 * random() ** 1.7);
+    const span = Math.floor(rate * (0.0012 + random() * 0.005));
+    const level = (0.2 + random() * 0.8) * (1 - at / length) ** 0.7;
+    const ring = 2400 + random() * 5200;
+    for (let i = 0; i < span && at + i < length; i += 1) {
+      const fade = Math.exp((-5 * i) / span);
+      clicks[at + i] += ((random() * 2 - 1) * 0.7 + Math.sin((2 * Math.PI * ring * i) / rate) * 0.5) * level * fade;
+    }
+  }
+  // One-pole high-pass keeps the clicks crisp instead of thuddy.
+  const data = new Float32Array(length);
+  let lastIn = 0;
+  let lastOut = 0;
+  for (let i = 0; i < length; i += 1) {
+    lastOut = 0.92 * (lastOut + clicks[i] - lastIn);
+    lastIn = clicks[i];
+    data[i] = lastOut;
+  }
+  const snap = Math.floor(rate * 0.04);
+  for (let i = 0; i < snap; i += 1) {
+    const t = i / rate;
+    data[i] += (random() * 2 - 1) * Math.exp(-t * 140) * 0.8 + Math.sin(2 * Math.PI * 190 * t) * Math.exp(-t * 70) * 0.45;
+  }
+  let peak = 0;
+  for (const sample of data) peak = Math.max(peak, Math.abs(sample));
+  for (let i = 0; i < length; i += 1) data[i] *= 0.85 / (peak || 1);
+  const buffer = new AudioBuffer({ length, numberOfChannels: 1, sampleRate: rate });
+  buffer.copyToChannel(data, 0);
+  return buffer;
+}
+
+/** A wet gel squelch for the NeeDohs: a soft low bloop, a squishy hiss that sweeps up, and a few bubble plips. */
+function gelSquelch() {
+  const rate = 44100;
+  const length = Math.ceil(rate * 0.5);
+  const random = mulberry32(0x6e1d);
+  const data = new Float32Array(length);
+  let phase = 0;
+  let low = 0;
+  let band = 0;
+  for (let i = 0; i < length; i += 1) {
+    const t = i / rate;
+    // Bloop: the pitch bends up as the gel gives, then sags back.
+    const pitch = 95 + 230 * Math.sin(Math.PI * Math.min(1, t / 0.22)) * Math.exp(-t * 3);
+    phase += (2 * Math.PI * pitch) / rate;
+    const bloop = Math.sin(phase) * Math.min(1, t / 0.012) * Math.exp(-t * 7.5);
+    // Squish: noise through a resonant band-pass sweeping up, like air squeezed through gel.
+    const center = 500 + 1900 * Math.min(1, t / 0.18);
+    const f = 2 * Math.sin((Math.PI * center) / rate);
+    const noise = random() * 2 - 1;
+    low += f * band;
+    band += f * (noise - low - 0.18 * band);
+    const squish = band * 0.16 * Math.min(1, t / 0.02) * Math.exp(-t * 11);
+    data[i] = bloop * 0.9 + squish;
+  }
+  for (let k = 0; k < 5; k += 1) {
+    const at = Math.floor(rate * (0.05 + random() * 0.3));
+    const span = Math.floor(rate * (0.025 + random() * 0.03));
+    const from = 380 + random() * 500;
+    let plip = 0;
+    for (let i = 0; i < span && at + i < length; i += 1) {
+      const u = i / span;
+      plip += (2 * Math.PI * from * (1 + u * 0.9)) / rate;
+      data[at + i] += Math.sin(plip) * Math.sin(Math.PI * u) * (0.35 - k * 0.04);
+    }
+  }
+  let peak = 0;
+  for (const sample of data) peak = Math.max(peak, Math.abs(sample));
+  for (let i = 0; i < length; i += 1) data[i] *= 0.85 / (peak || 1);
+  const buffer = new AudioBuffer({ length, numberOfChannels: 1, sampleRate: rate });
+  buffer.copyToChannel(data, 0);
+  return buffer;
 }
 
 /** A short falling "yaah": triangle plus a quiet saw through vowel formants. */

@@ -192,6 +192,8 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
   let airImpact = 0;
   let airTime = 0;
   let launched = true;
+  // A troll's knock: seconds left before air steering can slow the flight.
+  let knockLeft = 0;
   let stairRun = false;
   let airCarry = AIR_BOOST;
   let speedBoost = 1;
@@ -229,6 +231,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
   // The moving pad under the feet and where it was last frame. Its step is applied to the body directly.
   let ridePad = null;
   const rideFrom = new Vector3();
+  let rideTurn = 0;
   const rideVelocity = new Vector3();
   let dragging = false;
   let lastX = 0;
@@ -463,6 +466,23 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       eased.z *= 0.2;
       controller.setVelocity(eased);
     },
+    /** A troll knocks you flying at (x, y, z) m/s with a flip. Air steering can't slow it for `seconds`. */
+    knock(x, y, z, seconds) {
+      land();
+      leaveWater();
+      eased.set(x, y, z);
+      controller.setVelocity(eased);
+      state = "START_JUMP";
+      launched = true;
+      airJumpLeft = false;
+      stairRun = false;
+      coyote = 0;
+      jumpQueued = 0;
+      jumpBuffer = 0;
+      ridePad = null;
+      knockLeft = seconds;
+      beginTrick();
+    },
     /** The long fall off the course: no steering, and it passes through any pads below. */
     plunge(dt) {
       land();
@@ -555,6 +575,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       tickBoost(dt);
       trickFresh = false;
       jumpBuffer = Math.max(0, jumpBuffer - dt);
+      knockLeft = state === "ON_GROUND" ? 0 : Math.max(0, knockLeft - dt);
       if (!allowInput) {
         land();
         jumpBuffer = 0;
@@ -565,11 +586,23 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
 
       position.copyFrom(controller.getPosition());
       rideVelocity.set(0, 0, 0);
+      const twirling = Boolean(ridePad?.twirl);
       if (ridePad && !ridePad.removed && !ridePad.gone) {
         // Step with the pad itself. Its surface velocity is lost on the frames the feet lift off it,
         // and the pad slides out from under you.
         const at = ridePad.mesh.position;
         rideVelocity.set(at.x - rideFrom.x, at.y - rideFrom.y, at.z - rideFrom.z);
+        if (ridePad.twirl) {
+          // A spinning dumpling slips under your feet: it only drifts you round its middle, and turns you with that.
+          const turn = Math.max(-0.5, Math.min(0.5, ridePad.twirl.drift - rideTurn));
+          const ox = position.x - at.x;
+          const oz = position.z - at.z;
+          const c = Math.cos(turn);
+          const s = Math.sin(turn);
+          rideVelocity.x += ox * c + oz * s - ox;
+          rideVelocity.z += -ox * s + oz * c - oz;
+          facing += turn;
+        }
         position.addInPlace(rideVelocity);
         controller.setPosition(position);
         rideVelocity.scaleInPlace(1 / dt);
@@ -726,7 +759,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
             next.z += ((wish.z * FLY_SPEED) / MOVE_SPEED - next.z) * glide;
           } else {
             next.y += GRAVITY * dt;
-            const blend = 1 - Math.exp(-5.5 * dt);
+            const blend = knockLeft > 0 ? 0 : 1 - Math.exp(-5.5 * dt);
             next.x += (wish.x * airCarry - next.x) * blend;
             next.z += (wish.z * airCarry - next.z) * blend;
           }
@@ -821,7 +854,9 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       }
       coastFacing(dt);
       // Keep the camera behind the avatar. After a drag while standing still, hold the view until you move.
-      if (!dragging && steerPause <= 0 && !lookedAround) {
+      // Standing on a turning dumpling turns only the avatar, so the view doesn't spin.
+      const still = wish.lengthSquared() <= 0.4;
+      if (!dragging && steerPause <= 0 && !lookedAround && !(twirling && still)) {
         yaw = lerpAngle(yaw, facing, 1 - Math.exp(-FOLLOW_TURN * dt));
       }
 
@@ -833,9 +868,12 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       // Tread edges and bobbing pads drop the feet for a few frames. Keep running through those.
       const hopping = state !== "ON_GROUND" && !launched && airTime < STEP_HOP_SECONDS;
       const under = hooks.findPad(foot);
-      if (state === "ON_GROUND") ridePad = under?.motion ? under : null;
+      if (state === "ON_GROUND") ridePad = under?.motion || under?.twirl ? under : null;
       else if (!hopping || under !== ridePad) ridePad = null;
-      if (ridePad) rideFrom.copyFrom(ridePad.mesh.position);
+      if (ridePad) {
+        rideFrom.copyFrom(ridePad.mesh.position);
+        rideTurn = ridePad.twirl?.drift ?? 0;
+      }
 
       return {
         position,

@@ -61,6 +61,10 @@
       <button id="players-open" type="button" data-i18n-label="players.open" aria-label="Players" aria-controls="players">
         <span aria-hidden="true">👥</span>
       </button>
+      <button id="trolls-open" class="trolls-open" type="button" aria-controls="trolls" aria-expanded="false">
+        <span aria-hidden="true">😈</span>
+        <span class="trolls-open-label" data-i18n="trolls.button">Trolls</span>
+      </button>
     </div>
 
     <section id="chat" class="chat" aria-labelledby="chat-title">
@@ -88,6 +92,17 @@
       </header>
       <p id="players-empty" class="players-empty" data-i18n="players.empty">No one else is here right now.</p>
       <ul id="players-list" class="players-list"></ul>
+    </section>
+
+    <section id="trolls" class="players-panel trolls-panel" aria-labelledby="trolls-title" hidden>
+      <header class="players-head">
+        <h2 id="trolls-title"><span aria-hidden="true">😈</span> <span data-i18n="trolls.title">Trolls</span></h2>
+        <button id="trolls-close" type="button" data-i18n-label="trolls.close" aria-label="Close trolls">✕</button>
+      </header>
+      <p class="trolls-note" data-i18n="trolls.note">Spend coins to prank players near you. It's all in fun!</p>
+      <p id="trolls-where" class="trolls-where" data-i18n="trolls.statusCourse" hidden>Trolls only work on the obby course.</p>
+      <p id="trolls-empty" class="players-empty" data-i18n="trolls.empty" hidden>No one to troll right now.</p>
+      <ul id="trolls-list" class="trolls-list"></ul>
     </section>
 
     <p id="hint">Press a key or tap to wake the crunch.</p>
@@ -821,6 +836,14 @@
                     <button type="button" data-quality="low" aria-pressed="false">Low</button>
                   </div>
                   <p id="quality-note" class="note">Bloom, glow, film grain, a vignette, and sharper shadows.</p>
+                </div>
+                <div class="studio-card">
+                  <p class="label" id="troll-me-label" data-i18n="trolls.settingLabel">Let other players troll me</p>
+                  <div id="troll-me" class="segment" role="group" aria-labelledby="troll-me-label">
+                    <button type="button" data-troll-me="on" aria-pressed="true" data-i18n="online.on">On</button>
+                    <button type="button" data-troll-me="off" aria-pressed="false" data-i18n="online.off">Off</button>
+                  </div>
+                  <p class="note" data-i18n="trolls.settingNote">When it's off, online players can't fling, explode, or knock you out. Bots never troll you.</p>
                 </div>
               </div>
             </div>

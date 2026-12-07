@@ -216,8 +216,9 @@ export function createThanksgiving(scene, { world, graphics, pads }) {
     };
     if (pad.role === "checkpoint" || pad.role === "start") {
       // The turkey's face is on its -z side, so this turns it toward the middle of the pad.
-      add(kit.turkey, -r * 0.7, top, -0.35, 1.3, -Math.PI / 2 + 0.4, false);
-      if (pad.role === "checkpoint") add(kit.hay, -r * 0.62, top, r * 0.45, 1, Math.PI * 0.2, true);
+      const [first, second] = pad.props?.items ?? [[-r * 0.7, -0.35], [-r * 0.62, r * 0.45]];
+      add(kit.turkey, first[0], top, first[1], 1.3, -Math.PI / 2 + 0.4, false);
+      if (pad.role === "checkpoint") add(kit.hay, second[0], top, second[1], 1, Math.PI * 0.2, true);
       return;
     }
     if (r < 1.1 || pad.index % 3 !== 0) return;

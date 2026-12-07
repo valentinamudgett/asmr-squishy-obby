@@ -13,317 +13,323 @@ import {
   PhysicsShapeCylinder,
   Quaternion,
   StandardMaterial,
-  TransformNode,
   Vector3,
   VertexBuffer,
   VertexData,
 } from "@babylonjs/core";
-import { buildFood, footprintFor, footprintReach, PAD_TOP, shared } from "./foods.js";
-import { mulberry32 } from "./geometry.js";
-import { createFireball, createLavaLine, createSpikes, createSweeper } from "./hazards.js";
-import { AIR_SPEED, GRAVITY, JUMP_SPEED, SPRING_AIR_SPEED, SPRING_POP } from "./player.js";
-import { FREEDOM_LEVEL, isPrisonLevel, PRISON_LEVEL } from "./prison.js";
-import { createStairFlight, isRainbowSlot } from "./stairs.js";
+import { createButton } from "./checkpointButton.js";
+import { buildFood, PAD_TOP, shared } from "./foods.js";
+import { createRoom } from "./room.js";
+import { addWax, WAX_COLORS } from "./wax.js";
 
 export const PAD_THICKNESS = PAD_TOP;
-/** Sea level. The start pad's top sits about 2 m above it. */
+/** Sea level. The room's floor sits about 2 m above it. */
 export const LAVA_Y = -1.3;
+/**
+ * Index slots per level. Each section is one level: its squishies take in-between slots, and the checkpoint
+ * floor that closes it sits on the next level's first slot, so a pad's level is index / PADS_PER_LEVEL + 1.
+ */
 export const PADS_PER_LEVEL = 8;
 /**
- * Pads in one circle of the coil, so the climb reads as a loop instead of a straight line.
- * More pads per circle means more climb before the course comes back over your head.
+ * How a squishy squashes: `depth` how far down the morph goes, `stiffness` and `damping` its spring,
+ * `rest` how far it stays squashed while you stand on it. A food can override any of these.
  */
-const PADS_PER_LOOP = 12;
-const TURN = (Math.PI * 2) / PADS_PER_LOOP;
-/** Extra turn per pad. 45° over a loop, a pad and a half, parks the next coil between the pads below. */
-const STAGGER = (3.75 * Math.PI) / 180;
-/** Fixed outward shove per pad, so the coil widens instead of copying the loop below. */
-const SPREAD = 0.14;
-/** Added to a normal step up. One loop then clears the food sticking out underneath. */
-const LOOP_CLIMB = 0.72;
-/** Tallest normal step that still leaves a horizontal jump. Springs climb on their own. */
-const MAX_CLIMB = 0.94;
-/** Air between neighboring meshes on the same loop, before a jump trims it back. */
-const MESH_GAP = 0.55;
-/** How far the lava sits below the lowest nearby pad. Deep enough that the loop below stays above it. */
-const LAVA_DEPTH = 14;
-const LAVA_REACH = 14;
-const SQUASH = 0.5;
-const BUILD_AHEAD = 110;
-const KEEP_BEHIND = 80;
+const SPRING = { depth: 0.5, stiffness: 115, damping: 7.5, rest: 0.1 };
+
+/** Half the inside width of the tall square room. Its floor is the start. */
+const ROOM_HALF = 11;
+/** How far along the first wall the first butter starts. */
+const FIRST_STEP = 3;
+/** How far the wall goes on above the last checkpoint floor. The top is open. */
+const HEADROOM = 6;
+/** Air between a squishy's back and the wall. */
+const WALL_GAP = 0.25;
+const BUTTER_WIDTH = 1.75;
+const BUTTER_LENGTH = 4;
+/** Air between butters along the wall, and how much higher each one sits. A single jump clears it. */
+const BUTTER_GAP = 0.9;
+const BUTTER_RISE = 0.75;
+/** Dumpling body radius, and how far its steamer reaches. */
+const DUMPLING_RADIUS = 1.9;
+const DUMPLING_REACH = DUMPLING_RADIUS * 1.06;
+/**
+ * Air between a dumpling's steamer and the wall. The turn carries you round the dumpling at most
+ * about 1.6 m from its middle, which stays well short of the wall.
+ */
+const SPIN_CLEARANCE = 0.6;
+/** Air between dumplings, and how much higher each one sits. */
+const HOP_GAP = 0.8;
+const HOP_RISE = 0.6;
 const DUMPLING_COLORS = ["#a6d8f2", "#d2b1f2", "#ffb8d2", "#ffd2a6", "#b8f0e4"];
-const JELLY_COLORS = ["#ff6f9e", "#9a7bff", "#7ed957", "#4fc3ff", "#ffa53d"];
-/** Visual diameter 9.6: 2.5× a 3.8 dumpling and about 2.1× a 4.6 one. */
-const LAVA_DISC_RADIUS = 4.8;
-const LAVA_DISC_WALK = 4.5;
-/** Radians per second before the menu multiplier. Easy 1.2, medium 1.5, hard 1.85. */
-const LAVA_SPIN_BASE = 0.75;
-const LAVA_SPIN_SCALE = { easy: 1.2, medium: 1.5, hard: 1.85 };
+/** How fast every dumpling spins, in full turns a second. Every other one spins the other way. */
+const TWIRL_TURNS_PER_SECOND = 1.75;
 /**
- * Hazards per menu difficulty; easy has none. `chance` scales the hazard rolls and `pace` turns the
- * level ramp into hazard speed. `maxRun` is how many hazard pads can come in a row before a calm one.
- * Hard puts a sweeping bar on every wide squishy, but never on a narrow one or a spring.
+ * How fast a spinning dumpling drifts you round with it, in radians a second. Its top slips under your
+ * feet, so you can stand, turn, and hop on instead of being flung.
  */
-const HAZARD_TUNING = {
-  medium: { chance: 0.7, pace: (d) => 0.7 * d, maxRun: 1, everyWide: false },
-  hard: { chance: 1, pace: (d) => 0.2 + 0.8 * d, maxRun: 3, everyWide: true },
+const TWIRL_DRIFT = 0.6;
+/** NeeDoh gel cubes: their width, the air between them, and how much higher each one sits. */
+const NEEDOH_SIZE = 2.4;
+const GEL_GAP = 0.9;
+const GEL_RISE = 0.65;
+/** Checkpoint floors: how far they reach out from the wall, how long they run along it, and the button on them. */
+const FLOOR_DEPTH = 4.4;
+const FLOOR_WIDTH = 5;
+const FLOOR_TINT = "#ffe08a";
+const BUTTON_RADIUS = 1.85;
+/**
+ * Spots on a checkpoint floor (local x out into the room, z along the wall) clear of the button: the flag
+ * pole, and two for holiday props.
+ */
+const FLOOR_PROPS = { pole: [1.8, 2.0], items: [[-1.45, -1.95], [1.75, -1.95]] };
+
+/**
+ * The climb up the room's wall, in order. Each entry is one level, built by the builder named in `kind`,
+ * and ends on a checkpoint floor with a giant button. Add an entry to make the climb taller.
+ */
+export const SECTIONS = [
+  { kind: "butterRow", count: 10, wax: [3, 6, 9] },
+  { kind: "twirlRun", count: 15 },
+  { kind: "gelRun", count: 12 },
+];
+
+/**
+ * How a pad takes up room on the climb: `shape` box or circle, `along` its half length along the wall,
+ * `across` its half depth out from it, `clear` the air it keeps from any wall, and `gap` and `rise`, the
+ * jump up onto it from the pad before.
+ */
+const butterRoom = (gap = BUTTER_GAP) => ({ shape: "box", along: BUTTER_LENGTH / 2, across: BUTTER_WIDTH / 2, clear: WALL_GAP, gap, rise: BUTTER_RISE });
+const dumplingRoom = (gap = HOP_GAP) => ({ shape: "circle", along: DUMPLING_REACH, across: DUMPLING_REACH, clear: SPIN_CLEARANCE, gap, rise: HOP_RISE });
+const floorRoom = (gap, rise) => ({ shape: "box", along: FLOOR_WIDTH / 2, across: FLOOR_DEPTH / 2, clear: 0.05, gap, rise });
+const needohRoom = (gap = GEL_GAP) => ({ shape: "box", along: NEEDOH_SIZE / 2, across: NEEDOH_SIZE / 2, clear: WALL_GAP, gap, rise: GEL_RISE });
+
+/**
+ * Section builders. Each returns its squishies, each with a spec and the room it takes, plus `end`, the room
+ * for the checkpoint floor after them.
+ */
+const BUILDERS = {
+  /** Butter sticks lying along the wall, a jump apart, each a step higher. */
+  butterRow(section) {
+    const pads = [];
+    for (let slot = 1; slot <= section.count; slot += 1) {
+      const waxAt = section.wax?.indexOf(slot) ?? -1;
+      pads.push({
+        spec: { food: "butter", kind: "firm", role: "pad", row: slot, wax: WAX_COLORS[waxAt] ?? null },
+        room: butterRoom(slot === 1 ? BUTTER_GAP + 0.1 : BUTTER_GAP),
+      });
+    }
+    return { pads, end: floorRoom(BUTTER_GAP + 0.1, BUTTER_RISE) };
+  },
+  /** Dumplings that turn on the spot, a hop apart and a little higher each time, far enough off the walls to spin freely. */
+  twirlRun(section) {
+    const pads = [];
+    for (let k = 1; k <= section.count; k += 1) {
+      const rate = TWIRL_TURNS_PER_SECOND * Math.PI * 2 * (k % 2 ? 1 : -1);
+      pads.push({
+        spec: { food: "dumpling", kind: "firm", role: "pad", color: DUMPLING_COLORS[k % DUMPLING_COLORS.length], twirl: { rate, phase: k * 1.3 } },
+        room: dumplingRoom(k === 1 ? HOP_GAP + 0.1 : HOP_GAP),
+      });
+    }
+    return { pads, end: floorRoom(HOP_GAP + 0.1, HOP_RISE) };
+  },
+  /** Squishy blue NeeDoh gel cubes along the wall, a jump apart, each a step higher. */
+  gelRun(section) {
+    const pads = [];
+    for (let k = 1; k <= section.count; k += 1) {
+      pads.push({
+        spec: { food: "needoh", kind: "firm", role: "pad", size: NEEDOH_SIZE },
+        room: needohRoom(k === 1 ? GEL_GAP + 0.1 : GEL_GAP),
+      });
+    }
+    return { pads, end: floorRoom(GEL_GAP + 0.1, GEL_RISE) };
+  },
 };
-/** Pads between the level-50 and level-100 checkpoints are never built: that climb is the prison escape. */
-const PRISON_INDEX = (PRISON_LEVEL - 1) * PADS_PER_LEVEL;
-const FREEDOM_INDEX = (FREEDOM_LEVEL - 1) * PADS_PER_LEVEL;
 
-function inPrisonGap(index) {
-  return index > PRISON_INDEX && index < FREEDOM_INDEX;
+/**
+ * Where a pad's outline sits seen from one wall: `t` along it from the corner where it starts, `w` out from
+ * it into the room.
+ */
+function outline(room, t) {
+  const w = room.clear + room.across;
+  if (room.shape === "circle") return { circle: true, t, w, r: room.along };
+  return { t, w, t0: t - room.along, t1: t + room.along, w0: w - room.across, w1: w + room.across };
 }
 
-/** Horizontal distance a jump covers before dropping back to `dy` above takeoff. */
-function airReach(dy, launch = JUMP_SPEED, speed = AIR_SPEED) {
-  const g = -GRAVITY;
-  const disc = launch * launch - 2 * g * dy;
-  if (disc < 0) return 0;
-  return (speed * (launch + Math.sqrt(disc))) / g;
+/** The same outline seen from the next wall round. */
+function turned(shape) {
+  const span = ROOM_HALF * 2;
+  if (shape.circle) return { ...shape, t: shape.w, w: span - shape.t };
+  return { t: shape.w, w: span - shape.t, t0: shape.w0, t1: shape.w1, w0: span - shape.t1, w1: span - shape.t0 };
 }
 
-export function difficultyFor(level) {
-  return Math.min(1, (level - 1) / 10);
+/** Air between two outlines. */
+function apart(a, b) {
+  if (a.circle && b.circle) return Math.hypot(a.t - b.t, a.w - b.w) - a.r - b.r;
+  if (a.circle || b.circle) {
+    const [c, box] = a.circle ? [a, b] : [b, a];
+    const dt = Math.max(0, box.t0 - c.t, c.t - box.t1);
+    const dw = Math.max(0, box.w0 - c.w, c.w - box.w1);
+    return Math.hypot(dt, dw) - c.r;
+  }
+  const dt = Math.max(0, a.t0 - b.t1, b.t0 - a.t1);
+  const dw = Math.max(0, a.w0 - b.w1, b.w0 - a.w1);
+  return Math.hypot(dt, dw);
+}
+
+/** The nearest spot along the wall, past `after`'s middle, where `room` sits its jump gap from `after`. */
+function nextSpot(room, after) {
+  let t = Math.max(room.clear + room.along, after ? after.t : FIRST_STEP + room.along);
+  if (after) while (apart(after, outline(room, t)) < room.gap) t += 0.01;
+  return t;
 }
 
 /**
- * Everyone given the same `seed` gets the same pads, whatever level they resume from or
- * difficulty they pick, so online players share one course.
+ * Lays `rooms` along the walls in order, rising with each jump. A run goes along one wall until the next pad
+ * won't fit, then turns the corner onto the next wall. If the last pad on a wall stops short of the corner,
+ * the gaps on that wall open up a little so the jump round the corner is no longer than the rest.
  */
-export function createCourse(scene, hooks = {}, fromLevel = 1, seed = Date.now() ^ 0x5eed) {
-  const random = mulberry32(seed >>> 0);
-  // Hazards draw from their own stream per pad. The main stream then only places pads,
-  // so a skipped pad and a built one stay in step.
-  const hazardRandom = (index) => mulberry32((seed ^ Math.imul(index + 1, 0x9e3779b1)) >>> 0);
-  const pads = [];
-  const flights = [];
-  const lava = { y: LAVA_Y };
-  // Picked on the start menu. Easy (null hazards) leaves out sweeping bars, spikes, and lava balls.
-  // lavaSpin is only the lava disc. Sweeper bars keep their own speeds.
-  const options = { hazards: null, lavaSpin: LAVA_SPIN_SCALE.easy };
-  let nextIndex = 0;
-  // The last pad skipped so a resumed run can place its checkpoint without building level 1.
-  let skipped = null;
-  // Last placed pad or stair ghost, so a replaced pad still feeds the next locate.
-  let chain = null;
-  let stairAnchor = null;
-  const stairGhosts = [];
-
-  function spawn() {
-    if (inPrisonGap(nextIndex)) {
-      chain = skipPad(chain);
-      return null;
+function climb(rooms) {
+  const span = ROOM_HALF * 2;
+  const spots = [];
+  let wall = 0;
+  let last = null;
+  let y = 0;
+  let i = 0;
+  while (i < rooms.length) {
+    const run = [];
+    let after = last;
+    while (i + run.length < rooms.length) {
+      const room = rooms[i + run.length];
+      const t = nextSpot(room, after);
+      if (run.length && t + room.along > span - room.clear) break;
+      run.push({ room, t });
+      after = outline(room, t);
     }
-    const index = nextIndex;
-    nextIndex += 1;
-    const prev = chain;
-    const planned = plan(index, prev, random);
-    const spec = present(planned, index);
-    const pad = createPad(scene, spec);
-    pad.index = index;
-    pad.level = Math.floor(index / PADS_PER_LEVEL) + 1;
-    pad.prison = isPrisonLevel(pad.level);
-    pad.decor = decorFor(spec);
-    // Hazard rolls still see the food this slot would have been, so RNG stays put.
-    if (pad.lavaDisc) pad.hazardFootprint = footprintFor(planned);
-    const spot = locate(spec, prev, pad.level, pad.footprint, random);
-    // Neighbors of a rainbow flight stay put so the treads meet them. The motion
-    // rolls already ran inside plan/locate, and later pads still use this home spot.
-    if (isRainbowSlot(index + 1, PADS_PER_LEVEL) || isRainbowSlot(index - 1, PADS_PER_LEVEL)) spec.motion = null;
-    placePad(pad, prev, spot);
-    pad.mesh.position.set(spot.x, spot.y, spot.z);
-    pad.mesh.rotationQuaternion = Quaternion.RotationYawPitchRoll(spot.meshYaw, 0, 0);
-    pad.motion = spec.motion ?? null;
-    addMarker(scene, pad);
-    addBody(scene, pad);
-    rollHazards(pad, prev, random);
-
-    if (isRainbowSlot(index, PADS_PER_LEVEL)) {
-      // Built only so plan/locate/hazards consume the same rolls, then swapped for stairs.
-      // A green spring in front of the flight stays a spring. Its mesh is already the green
-      // dumpling, and this gap was spaced with SPRING_POP, so land and jump still launch.
-      if (stairGhosts.length === 0) stairAnchor = prev?.mesh ? prev : null;
-      stairGhosts.push(snapshotPad(pad));
-      chain = stairGhosts[stairGhosts.length - 1];
-      discardPad(pad);
-      return null;
-    }
-
-    if (stairGhosts.length) {
-      if (stairAnchor?.mesh) {
-        pad.afterStairs = true;
-        const flight = createStairFlight(scene, stairAnchor, stairGhosts, pad);
-        stairAnchor.flight = flight;
-        flights.push(flight);
-        hooks.onStair?.(flight);
+    const next = rooms[i + run.length];
+    if (next && run.length > 1) {
+      const end = run[run.length - 1];
+      const room = end.room;
+      const fits = () => {
+        const turnedEnd = turned(outline(room, end.t));
+        return apart(turnedEnd, outline(next, Math.max(next.clear + next.along, turnedEnd.t))) <= next.gap;
+      };
+      const base = run.map((entry) => entry.t);
+      let stretch = 0;
+      while (!fits() && end.t + room.along < span - room.clear - 0.02) {
+        stretch += 0.02;
+        run.forEach((entry, k) => {
+          entry.t = base[k] + (stretch * k) / (run.length - 1);
+        });
       }
-      stairGhosts.length = 0;
-      stairAnchor = null;
     }
-
-    buildHazards(scene, pad, lava, options.hazards, prev?.busyRun ?? 0, hazardRandom(index));
-    pads.push(pad);
-    chain = pad;
-    hooks.onAdd?.(pad);
-    return pad;
+    const heading = Math.PI / 2 + ((wall % 4) * Math.PI) / 2;
+    const ux = Math.sin(heading);
+    const uz = Math.cos(heading);
+    const inX = Math.cos(heading);
+    const inZ = -Math.sin(heading);
+    for (const { room, t } of run) {
+      y += room.rise;
+      const w = room.clear + room.across;
+      spots.push({
+        x: ux * (t - ROOM_HALF) + inX * (w - ROOM_HALF),
+        y,
+        z: uz * (t - ROOM_HALF) + inZ * (w - ROOM_HALF),
+        heading,
+        meshYaw: heading,
+      });
+    }
+    const end = run[run.length - 1];
+    last = turned(outline(end.room, end.t));
+    i += run.length;
+    wall += 1;
   }
+  return spots;
+}
 
-  /** Advance the course random and positions without creating a mesh. */
-  function skipPad(prev) {
-    const index = nextIndex;
-    nextIndex += 1;
-    const planned = plan(index, prev, random);
-    const spec = present(planned, index);
-    const level = Math.floor(index / PADS_PER_LEVEL) + 1;
-    const footprint = footprintFor(spec);
-    const decor = decorFor(spec);
-    const spot = locate(spec, prev, level, footprint, random);
-    const step = prev ? Math.hypot(spot.x - prev.homeX, spot.z - prev.homeZ) : 0;
-    const ghost = {
-      index,
-      level,
-      kind: spec.kind,
-      role: spec.role,
-      food: spec.food,
-      footprint,
-      decor,
-      homeX: spot.x,
-      homeY: spot.y,
-      homeZ: spot.z,
-      heading: spot.heading,
-      meshYaw: spot.meshYaw,
-      along: (prev?.along ?? 0) + step,
+/** Every pad of the course in order, with its index, spec, and spot. Fixed numbers, so everyone gets the same course. */
+function layout() {
+  const entries = [];
+  const add = (index, spec, spot) => {
+    const id = spec.row ? `butter-${spec.row}` : `pad-${Math.round(index * 100)}`;
+    entries.push({ index, spec: { id, seed: Math.round(index * 7919) + 13, ...spec }, spot });
+  };
+  add(0, { food: "floor", kind: "firm", role: "start", size: ROOM_HALF * 2 - 0.1, give: 0.15 }, { x: 0, y: 0, z: 0, heading: 0, meshYaw: 0 });
+  const planned = [];
+  SECTIONS.forEach((section, s) => {
+    const { pads, end } = BUILDERS[section.kind](section);
+    pads.forEach(({ spec, room }, k) => {
+      planned.push({ index: (s + (k + 1) / (pads.length + 1)) * PADS_PER_LEVEL, spec, room });
+    });
+    const checkpoint = {
+      food: "balcony",
+      kind: "firm",
+      role: "checkpoint",
+      depth: FLOOR_DEPTH,
+      width: FLOOR_WIDTH,
+      tint: FLOOR_TINT,
+      give: 0.3,
+      button: true,
+      props: FLOOR_PROPS,
     };
-    consumeHazardRolls(ghost, prev, random);
-    return ghost;
-  }
+    planned.push({ index: (s + 1) * PADS_PER_LEVEL, spec: checkpoint, room: end });
+  });
+  const spots = climb(planned.map((entry) => entry.room));
+  planned.forEach((entry, k) => add(entry.index, entry.spec, spots[k]));
+  return entries;
+}
 
-  function remove(pad) {
-    pad.removed = true;
-    hooks.onRemove?.(pad);
-    if (pad.flight) {
-      const index = flights.indexOf(pad.flight);
-      if (index >= 0) flights.splice(index, 1);
-      pad.flight.dispose();
-      pad.flight = null;
-    }
-    discardPad(pad);
+/**
+ * Builds the room and the climb. `fromLevel` is the last checkpoint pressed; the run starts there, or on the
+ * room's floor. Buttons up to it are already pressed.
+ */
+export function createCourse(scene, hooks = {}, fromLevel = 1) {
+  const pads = layout().map((entry) => buildPad(scene, entry));
+  // On the floor you face the first squishy.
+  pads[0].heading = Math.atan2(pads[1].homeX, pads[1].homeZ);
+  const top = Math.max(...pads.map((pad) => pad.homeY));
+  const room = createRoom(scene, { half: ROOM_HALF, bottom: -0.6, height: top + PAD_TOP + HEADROOM + 0.6 });
+  const lastLevel = pads[pads.length - 1].level;
+  const resumeLevel = Math.min(lastLevel, Math.max(1, Math.floor(fromLevel) || 1));
+  const start = pads.find((pad) => pad.role !== "pad" && pad.level === resumeLevel) ?? pads[0];
+  for (const pad of pads) {
+    if (pad.button && pad.level <= resumeLevel) pad.button.light();
+    hooks.onAdd?.(pad);
   }
-
-  const resumeLevel = Math.max(1, Math.floor(fromLevel) || 1);
-  const resumeIndex = (resumeLevel - 1) * PADS_PER_LEVEL;
-  while (nextIndex < resumeIndex) skipped = skipPad(skipped);
-  chain = skipped;
-  while (pads.length < 4 || pads[pads.length - 1].along < pads[0].along + BUILD_AHEAD) spawn();
-  const start = pads[0];
-  // A resumed run starts high up, so the fall floor must already be under it instead of rising from the sea.
-  lava.y = Math.max(LAVA_Y, start.homeY - LAVA_DEPTH);
+  // The sea. The room's floor catches every fall well above it.
+  const lava = { y: LAVA_Y };
 
   return {
-    get pads() {
-      return pads;
-    },
-    get flights() {
-      return flights;
-    },
+    pads,
+    /** The old course's rainbow stairs. Bots still ask for them. */
+    flights: [],
     start,
     lava,
-    restoreStairs() {
-      for (const flight of flights) flight.restore();
-    },
-    setDifficulty(difficulty) {
-      options.lavaSpin = LAVA_SPIN_SCALE[difficulty] ?? LAVA_SPIN_SCALE.easy;
-      const hazards = HAZARD_TUNING[difficulty] ?? null;
-      if (hazards === options.hazards) return;
-      options.hazards = hazards;
-      // Pads already built swap their hazards too, so the whole course matches the new pick.
-      let last = null;
+    lastLevel,
+    room,
+    /** `time` is the wall clock, so online players see the dumplings turned the same way. */
+    update(time, dt, { standing }) {
       for (const pad of pads) {
-        for (const hazard of pad.hazards) hazard.dispose();
-        const prevRun = last?.index === pad.index - 1 ? last.busyRun : 0;
-        buildHazards(scene, pad, lava, hazards, prevRun, hazardRandom(pad.index));
-        hooks.onHazards?.(pad);
-        last = pad;
-      }
-    },
-    update(time, dt, { standing, position, keepFrom }) {
-      if (standing?.stair) standing.startFade();
-      for (const flight of flights) flight.update(dt);
-      const here = standing?.along ?? nearestAlong(pads, position);
-      while (pads[pads.length - 1].along < here + BUILD_AHEAD) spawn();
-      while (pads.length > 1 && pads[0].index < keepFrom && pads[0].along < here - KEEP_BEHIND) {
-        remove(pads.shift());
-      }
-      let lowest = Infinity;
-      for (const pad of pads) {
-        if (Math.abs(pad.along - here) < LAVA_REACH) lowest = Math.min(lowest, pad.homeY);
-      }
-      if (Number.isFinite(lowest)) {
-        // Above the sea this is an invisible floor: falling through it sends you back.
-        const target = Math.max(LAVA_Y, lowest - LAVA_DEPTH);
-        // Rise slowly, but drop at once so the lava is never above a pad you can reach.
-        lava.y = target < lava.y ? target : lava.y + (target - lava.y) * Math.min(1, dt * 0.5);
-      }
-      for (const pad of pads) {
-        if (pad.spin) {
-          pad.spin.rate = pad.spin.base * options.lavaSpin;
-          pad.spin.angle += pad.spin.rate * dt;
-          if (pad.spinner) pad.spinner.rotation.y = pad.spin.angle;
-        }
-        if (pad.motion) {
-          const wave = Math.sin(time * pad.motion.speed + pad.motion.phase) * pad.motion.amp;
-          const target = pad.motion.target;
-          target.set(pad.homeX, pad.homeY, pad.homeZ);
-          if (pad.motion.type === "slide") {
-            const c = Math.cos(pad.meshYaw ?? 0);
-            const s = Math.sin(pad.meshYaw ?? 0);
-            target.x += c * wave;
-            target.z -= s * wave;
-          } else target.y += wave;
-          pad.body.setTargetTransform(target, pad.motion.rotation);
+        if (pad.twirl) {
+          pad.twirl.angle = time * pad.twirl.rate + pad.twirl.phase;
+          pad.twirl.drift = time * TWIRL_DRIFT * Math.sign(pad.twirl.rate);
+          Quaternion.RotationYawPitchRollToRef(pad.meshYaw + pad.twirl.angle, 0, 0, pad.mesh.rotationQuaternion);
         }
         pad.loaded = pad === standing;
         stepSquish(pad, dt);
         if (pad.ring) pad.ring.rotation.y += dt * 0.35;
-        for (const hazard of pad.hazards) hazard.update(time, dt);
+        pad.button?.update(dt);
       }
-    },
-    /** The hazard you bumped into, or null. */
-    hazardHit(position) {
-      for (const pad of pads) {
-        for (const hazard of pad.hazards) {
-          if (hazard.kind === "lavaLine") continue;
-          if (hazard.hit(position)) return hazard;
-        }
-      }
-      return null;
-    },
-    lavaBurn(position) {
-      if (!position) return false;
-      for (const pad of pads) {
-        for (const hazard of pad.hazards) {
-          if (hazard.kind === "lavaLine" && hazard.burns(position)) return true;
-        }
-      }
-      return false;
     },
     findPad(foot, tolerance = 1.05) {
       let best = null;
       let bestDy = tolerance;
-      const consider = (pad) => {
-        if (!pad?.mesh || pad.gone || pad.removed) return;
-        if (!contains(pad, foot.x - pad.mesh.position.x, foot.z - pad.mesh.position.z)) return;
+      for (const pad of pads) {
+        if (!contains(pad, foot.x - pad.mesh.position.x, foot.z - pad.mesh.position.z)) continue;
         const dy = Math.abs(foot.y - (pad.mesh.position.y + pad.thickness));
         if (dy <= bestDy) {
           best = pad;
           bestDy = dy;
         }
-      };
-      for (const pad of pads) consider(pad);
-      for (const flight of flights) {
-        for (const step of flight.steps) consider(step);
       }
       return best;
     },
@@ -337,9 +343,27 @@ export function createCourse(scene, hooks = {}, fromLevel = 1, seed = Date.now()
   };
 }
 
+function buildPad(scene, { index, spec, spot }) {
+  const pad = createPad(scene, spec);
+  pad.index = index;
+  pad.level = Math.floor(index / PADS_PER_LEVEL) + 1;
+  pad.homeX = spot.x;
+  pad.homeY = spot.y;
+  pad.homeZ = spot.z;
+  pad.heading = spot.heading;
+  pad.meshYaw = spot.meshYaw;
+  pad.mesh.position.set(spot.x, spot.y, spot.z);
+  pad.mesh.rotationQuaternion = Quaternion.RotationYawPitchRoll(spot.meshYaw, 0, 0);
+  if (spec.twirl) pad.twirl = { ...spec.twirl, angle: spec.twirl.phase, drift: 0 };
+  if (spec.props) pad.props = spec.props;
+  addMarker(scene, pad);
+  addBody(scene, pad);
+  if (spec.button) pad.button = createButton(scene, pad, { radius: BUTTON_RADIUS });
+  return pad;
+}
+
 export function discardPad(pad) {
   pad.removed = true;
-  for (const hazard of pad.hazards) hazard.dispose();
   pad.body.shape?.dispose();
   pad.body.dispose();
   const manager = pad.mesh.morphTargetManager;
@@ -363,352 +387,6 @@ export function createSquishy(scene, spec, x, y, z, yaw = 0) {
   return pad;
 }
 
-/** Pad before the checkpoint on levels 1, 3, 5… Springs cannot roll here, and it is not a stair slot. */
-function lavaDiscSlot(index) {
-  if (index % 16 !== 7) return false;
-  if (isRainbowSlot(index, PADS_PER_LEVEL)) return false;
-  if (isRainbowSlot(index - 1, PADS_PER_LEVEL) || isRainbowSlot(index + 1, PADS_PER_LEVEL)) return false;
-  return true;
-}
-
-/** Swap a normal food pad for the lava disc after plan() has already consumed its rolls. */
-function present(spec, index) {
-  if (!lavaDiscSlot(index) || spec.role !== "pad" || spec.kind === "spring") return spec;
-  return {
-    id: spec.id,
-    food: "lavadisc",
-    kind: "firm",
-    role: "pad",
-    seed: spec.seed,
-    radius: LAVA_DISC_RADIUS,
-    walk: LAVA_DISC_WALK,
-  };
-}
-
-function plan(index, prev, random) {
-  const level = Math.floor(index / PADS_PER_LEVEL) + 1;
-  const d = difficultyFor(level);
-  const id = `pad-${index}`;
-  const seed = index * 7919 + 13;
-  if (index === 0) {
-    return { id, food: "dumpling", kind: "firm", role: "start", color: "#a6d8f2", radius: 2.7, walk: 1.75, seed };
-  }
-  if (index % PADS_PER_LEVEL === 0) {
-    return { id, food: "dumpling", kind: "firm", role: "checkpoint", color: "#ffe25c", radius: 2.3, walk: 1.55, seed };
-  }
-  if (prev?.kind === "spring") {
-    const roll = random();
-    if (roll < 0.4) {
-      return { id, food: "dumpling", kind: "firm", role: "pad", color: pick(DUMPLING_COLORS, random), radius: 2.4, walk: 1.6, seed };
-    }
-    if (roll < 0.7) {
-      return paintBlob(
-        { id, food: "jelly", kind: "firm", role: "pad", color: pick(JELLY_COLORS, random), size: 3.6, seed },
-        index,
-      );
-    }
-    return { id, food: "cheese", kind: "firm", role: "pad", size: 3.5, seed };
-  }
-  const beforeCheckpoint = (index + 1) % PADS_PER_LEVEL === 0;
-  if (!beforeCheckpoint && random() < 0.08 + 0.06 * d) {
-    return { id, food: "dumpling", kind: "spring", role: "pad", color: "#86dc72", seed };
-  }
-  const narrow = 0.6 + 1.6 * d;
-  const food = weighted(
-    [
-      ["dumpling", 1.3],
-      ["cheese", 1.1],
-      ["jelly", 1.4],
-      ["butter", narrow * 0.7],
-      ["carrot", narrow * 0.8],
-      ["cucumber", narrow * 0.8],
-    ],
-    random,
-  );
-  const spec = { id, food, kind: "firm", role: "pad", seed };
-  if (food === "dumpling") spec.color = pick(DUMPLING_COLORS, random);
-  if (food === "cheese") spec.size = 3 - 0.5 * d * random();
-  if (food === "jelly") {
-    spec.color = pick(JELLY_COLORS, random);
-    spec.size = 2.6 - 0.6 * d * random();
-  }
-
-  const roll = random();
-  const slide = level >= 2 ? 0.12 + 0.25 * d : 0;
-  const bob = level >= 3 ? 0.12 + 0.3 * d : 0;
-  if (roll < slide) {
-    spec.motion = { type: "slide", amp: 0.7 + 0.9 * d, speed: 1.1 + 0.9 * d, phase: random() * 6.28 };
-  } else if (roll < slide + bob) {
-    spec.motion = { type: "bob", amp: 0.35 + 0.55 * d, speed: 1.0 + 0.9 * d, phase: random() * 6.28 };
-  }
-  return paintBlob(spec, index);
-}
-
-/** Jellies take turns as the gummy, the pink oval, and the NeeDoh. The jelly rolls already ran, so the course RNG stays put. */
-function paintBlob(spec, index) {
-  if (spec.food !== "jelly") return spec;
-  if (index % 3 === 1) spec.food = "blob";
-  if (index % 3 === 2) spec.food = "needoh";
-  return spec;
-}
-
-/** Keep the course random in step with pads that are never built. */
-function consumeHazardRolls(pad, prev, random) {
-  if (!prev || pad.role !== "pad" || pad.kind === "spring") return;
-  random();
-  if (pad.level >= 4 && prev.kind !== "spring") random();
-}
-
-/** How far the visible mesh sticks out from the pad origin, in pad-local XZ. */
-function decorFor(spec) {
-  if (spec.food === "lavadisc") return { kind: "circle", r: spec.radius ?? LAVA_DISC_RADIUS };
-  if (spec.food === "dumpling") {
-    const radius = spec.radius ?? 1.9;
-    return { kind: "circle", r: radius * 1.06 };
-  }
-  if (spec.food === "cheese") {
-    const half = (spec.size ?? 3) / 2;
-    return { kind: "box", hx: half, z0: -half, z1: half };
-  }
-  if (spec.food === "jelly" || spec.food === "blob" || spec.food === "needoh") {
-    const half = (spec.size ?? 2.4) / 2;
-    return { kind: "box", hx: half, z0: -half, z1: half };
-  }
-  if (spec.food === "butter") return { kind: "box", hx: 0.92, z0: -2.05, z1: 2.05 };
-  if (spec.food === "carrot") return { kind: "box", hx: 0.98, z0: -1.75, z1: 2.75 };
-  if (spec.food === "cucumber") return { kind: "box", hx: 1.08, z0: -2.35, z1: 2.35 };
-  const half = ((spec.size ?? 1.9) / 2) * 1.12;
-  return { kind: "box", hx: half, z0: -half, z1: half };
-}
-
-/** Furthest the mesh reaches from center along a world XZ direction. */
-function decorSupport(decor, dirX, dirZ, meshYaw) {
-  if (!decor) return 0;
-  if (decor.kind === "circle") return decor.r;
-  const c = Math.cos(meshYaw);
-  const s = Math.sin(meshYaw);
-  const ulx = dirX * c - dirZ * s;
-  const ulz = dirX * s + dirZ * c;
-  const len = Math.hypot(ulx, ulz) || 1;
-  const ux = ulx / len;
-  const uz = ulz / len;
-  let best = -Infinity;
-  for (const x of [-decor.hx, decor.hx]) {
-    for (const z of [decor.z0, decor.z1]) best = Math.max(best, x * ux + z * uz);
-  }
-  return best;
-}
-
-function locate(spec, prev, level, footprint, random) {
-  if (!prev) return { x: 0, y: 0, z: 0, heading: 0, meshYaw: 0 };
-  const d = difficultyFor(level);
-  // Forward follows the previous heading, so a held jump walks the spiral. The extra
-  // turn and the outward shove keep the next loop from sitting in this one's column.
-  const travel = prev.heading ?? 0;
-  const dirX = Math.sin(travel);
-  const dirZ = Math.cos(travel);
-  // Point the long axis back along the jump that lands here, so the capsule hits a flat edge.
-  const meshYaw = travel;
-  const heading = travel + TURN + STAGGER;
-  const outX = -dirZ;
-  const outZ = dirX;
-  let y;
-  let step;
-  if (prev.kind === "spring") {
-    // Springs are the big climbs: a full step up, far enough out that the pads don't overlap.
-    const dy = 1.1 + random() * 1.0;
-    y = prev.homeY + dy;
-    const across = airReach(dy, SPRING_POP, SPRING_AIR_SPEED) * 0.9;
-    const prevReach = reachAlong(prev.footprint, dirX, dirZ, prev.meshYaw ?? 0);
-    const selfReach = reachAlong(footprint, dirX, dirZ, meshYaw);
-    const span = prevReach + selfReach + 1.7;
-    const flight = airReach(dy, SPRING_POP, SPRING_AIR_SPEED);
-    const jumpCap = prevReach - 0.2 + flight + selfReach - 0.35;
-    const vis =
-      decorSupport(prev.decor, dirX, dirZ, prev.meshYaw ?? 0) +
-      decorSupport(decorFor(spec), -dirX, -dirZ, meshYaw) +
-      MESH_GAP;
-    step = Math.max(across, span);
-    if (vis <= jumpCap) step = Math.max(step, vis);
-    else if (spec.food === "lavadisc" || prev.food === "lavadisc") step = Math.max(step, jumpCap);
-  } else {
-    // Mostly upward. The extra climb is what opens a few meters of air under the next loop.
-    // sqrt() still skews the roll toward the top of the range.
-    const up = 0.45 + 0.45 * d;
-    const down = 0.15 + 0.3 * d;
-    let dy = spec.role === "checkpoint" ? 0.15 + random() * 0.2 : -down + (up + down) * Math.sqrt(random());
-    dy += LOOP_CLIMB;
-    if (dy > MAX_CLIMB) dy = MAX_CLIMB;
-    const prevReach = reachAlong(prev.footprint, dirX, dirZ, prev.meshYaw ?? 0);
-    const selfReach = reachAlong(footprint, dirX, dirZ, meshYaw);
-    const inset = 0.28;
-    const jitter = (random() - 0.5) * 0.2;
-    const walkMin = prevReach + selfReach + 0.9;
-    const visMin =
-      decorSupport(prev.decor, dirX, dirZ, prev.meshYaw ?? 0) +
-      decorSupport(decorFor(spec), -dirX, -dirZ, meshYaw) +
-      MESH_GAP;
-    const bobAmp = (value) =>
-      spec.motion?.type === "bob" ? Math.min(spec.motion.amp, Math.max(0.2, 0.95 - value)) : 0;
-    let flight = 0;
-    let guard = 0;
-    while (guard < 12) {
-      const worstDy = dy + bobAmp(dy) * 0.6;
-      flight = airReach(Math.min(1.08, worstDy));
-      const landAt = prevReach - inset + flight;
-      const room = Math.max(0.05, selfReach - 0.32);
-      const lateralRoom = Math.sqrt(Math.max(0, room * room - SPREAD * SPREAD));
-      const stepMax = landAt + lateralRoom;
-      const rim = spec.food === "lavadisc" || prev.food === "lavadisc" ? 14 : 5.35;
-      const need = Math.max(walkMin, Math.min(rim, Math.max(visMin, walkMin)));
-      if (stepMax >= need - 0.02 || dy <= 0.38) break;
-      dy -= 0.045;
-      guard += 1;
-    }
-    if (spec.motion?.type === "bob") spec.motion.amp = bobAmp(dy);
-    const landAt = prevReach - inset + flight;
-    const room = Math.max(0.05, selfReach - 0.32);
-    const lateralRoom = Math.sqrt(Math.max(0, room * room - SPREAD * SPREAD));
-    const stepMax = landAt + lateralRoom;
-    const stepMin = Math.max(walkMin, landAt - lateralRoom);
-    // 0.96 of the flight puts the next center where the arc comes back down to the pad,
-    // so a lip jump lands instead of sailing over the top.
-    const preferred = prevReach - inset + flight * 0.96 + jitter;
-    const wanted = Math.max(preferred, Math.min(visMin, stepMax));
-    step = Math.min(stepMax, Math.max(stepMin, wanted));
-    // Still rolled so later hazard picks stay in step.
-    random();
-    y = prev.homeY + dy;
-  }
-  return {
-    x: prev.homeX + dirX * step + outX * SPREAD,
-    y,
-    z: prev.homeZ + dirZ * step + outZ * SPREAD,
-    heading,
-    meshYaw,
-  };
-}
-
-function snapshotPad(pad) {
-  return {
-    index: pad.index,
-    level: pad.level,
-    kind: pad.kind,
-    role: pad.role,
-    footprint: pad.footprint,
-    decor: pad.decor,
-    homeX: pad.homeX,
-    homeY: pad.homeY,
-    homeZ: pad.homeZ,
-    heading: pad.heading,
-    meshYaw: pad.meshYaw,
-    along: pad.along,
-  };
-}
-
-function placePad(pad, prev, spot) {
-  pad.homeX = spot.x;
-  pad.homeY = spot.y;
-  pad.homeZ = spot.z;
-  pad.heading = spot.heading;
-  pad.meshYaw = spot.meshYaw;
-  const step = prev ? Math.hypot(spot.x - prev.homeX, spot.z - prev.homeZ) : 0;
-  pad.along = (prev?.along ?? 0) + step;
-}
-
-function nearestAlong(pads, position) {
-  if (!position || pads.length === 0) return 0;
-  let best = pads[0];
-  let bestDist = Infinity;
-  for (const pad of pads) {
-    const dx = pad.mesh.position.x - position.x;
-    const dy = pad.mesh.position.y + pad.thickness - position.y;
-    const dz = pad.mesh.position.z - position.z;
-    // Weight height so the loop underneath does not steal progress while you are still up top.
-    const dist = dx * dx + dz * dz + dy * dy * 8;
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = pad;
-    }
-  }
-  return best.along ?? 0;
-}
-
-/**
- * Draws this pad's hazard rolls from the course random whatever the difficulty, so a skipped pad
- * and a built pad stay on the same stream. `buildHazards` turns them into hazards later.
- */
-function rollHazards(pad, prev, random) {
-  pad.hazardRoll = null;
-  if (!prev || pad.role !== "pad" || pad.kind === "spring") return;
-  const roll = random();
-  const fireRoll = pad.level >= 4 && prev.kind !== "spring" ? random() : 1;
-  const dx = pad.homeX - prev.homeX;
-  const dz = pad.homeZ - prev.homeZ;
-  const dist = Math.hypot(dx, dz) || 1;
-  const dirX = dx / dist;
-  const dirZ = dz / dist;
-  const nearReach = reachAlong(prev.solid ?? prev.footprint, dirX, dirZ, prev.meshYaw ?? 0);
-  const farReach = reachAlong(pad.solid ?? pad.footprint, -dirX, -dirZ, pad.meshYaw ?? 0);
-  const gap = new Vector3(
-    (prev.homeX + dirX * nearReach + pad.homeX - dirX * farReach) / 2,
-    0,
-    (prev.homeZ + dirZ * nearReach + pad.homeZ - dirZ * farReach) / 2,
-  );
-  const peak = Math.max(prev.homeY, pad.homeY) + PAD_TOP + 1.7;
-  pad.hazardRoll = { roll, fireRoll, gap, peak };
-}
-
-/** `tuning` is null on easy. `prevRun` is how many hazard pads in a row lead up to this one. */
-function buildHazards(scene, pad, lava, tuning, prevRun, own) {
-  pad.hazards = [];
-  // A calm pad breaks up every run of hazards, and the pad before a lava disc is always calm.
-  const calm = !tuning || prevRun >= tuning.maxRun || lavaDiscSlot(pad.index + 1);
-  const rolls = pad.hazardRoll;
-  if (!calm && rolls) {
-    const d = difficultyFor(pad.level);
-    const pace = tuning.pace(d);
-    const print = pad.hazardFootprint ?? pad.footprint;
-    const wide = print.type === "circle" || Math.min(print.hx, print.hz) > 1.1;
-    const onTop = !pad.lavaDisc;
-    const sweeper =
-      onTop && wide && (tuning.everyWide || (pad.level >= 3 && rolls.roll < (0.22 + 0.3 * d) * tuning.chance));
-    const spikes = onTop && !sweeper && pad.level >= 5 && rolls.roll > 1 - (0.18 + 0.25 * d) * tuning.chance;
-    if (sweeper) pad.hazards.push(createSweeper(scene, pad, pace, own));
-    if (spikes) pad.hazards.push(createSpikes(scene, pad, pace, own));
-    // One hard thing per pad, and the lava disc already is one.
-    const crowded = pad.hazards.length > 0 || pad.lavaDisc;
-    if (!pad.afterStairs && !crowded && rolls.fireRoll < (0.2 + 0.3 * d) * tuning.chance) {
-      pad.hazards.push(createFireball(scene, pad.id, rolls.gap, lava, rolls.peak, pace, own));
-    }
-  }
-  if (pad.lavaDisc) pad.hazards.push(createLavaLine(scene, pad));
-  pad.busyRun = pad.hazards.length > 0 ? prevRun + 1 : 0;
-}
-
-function pick(list, random) {
-  return list[Math.floor(random() * list.length)];
-}
-
-function weighted(entries, random) {
-  const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
-  let roll = random() * total;
-  for (const [value, weight] of entries) {
-    roll -= weight;
-    if (roll <= 0) return value;
-  }
-  return entries[0][0];
-}
-
-function clamp(value, min, max) {
-  return Math.min(max, Math.max(min, value));
-}
-
-/** How far the footprint reaches from center along a world XZ direction. */
-function reachAlong(footprint, dirX, dirZ, meshYaw) {
-  return footprintReach(footprint, dirX, dirZ, meshYaw);
-}
-
 export function contains(pad, dx, dz) {
   const footprint = pad.solid ?? pad.footprint;
   const yaw = pad.meshYaw ?? 0;
@@ -726,72 +404,7 @@ export function contains(pad, dx, dz) {
   return Math.abs(x) <= footprint.hx && Math.abs(z) <= footprint.hz;
 }
 
-function createLavaDisc(scene, spec) {
-  const radius = spec.radius ?? LAVA_DISC_RADIUS;
-  const height = 0.56;
-  // Static anchor for the collider. The visible disc hangs off the spinner so the
-  // round mesh and the lava stripe turn together without shoving the player.
-  const mesh = MeshBuilder.CreateCylinder(spec.id, { height: 0.2, diameter: 0.2, tessellation: 8 }, scene);
-  mesh.isVisible = false;
-  mesh.isPickable = false;
-  const dough = shared(scene, "lavaDiscDough", () => {
-    const material = new StandardMaterial("lavaDiscDough", scene);
-    material.diffuseColor = new Color3(1, 0.73, 0.66);
-    material.emissiveColor = new Color3(0.2, 0.05, 0.045);
-    material.specularColor = new Color3(0.35, 0.26, 0.24);
-    material.specularPower = 36;
-    return material;
-  });
-  const angle = ((spec.seed ?? 1) % 17) * 0.17;
-  const spinner = new TransformNode(`${spec.id}-spin`, scene);
-  spinner.parent = mesh;
-  spinner.rotation.y = angle;
-  const visual = MeshBuilder.CreateCylinder(
-    `${spec.id}-disc`,
-    { height, diameter: radius * 2, tessellation: 72 },
-    scene,
-  );
-  visual.parent = spinner;
-  visual.position.y = PAD_TOP - height / 2;
-  visual.material = dough;
-  visual.receiveShadows = true;
-  visual.isPickable = true;
-  visual.metadata = { blocksCamera: true };
-  const footprint = footprintFor(spec);
-  return {
-    id: spec.id,
-    kind: spec.kind,
-    role: spec.role,
-    food: spec.food,
-    lavaDisc: true,
-    mesh,
-    spinner,
-    spin: { base: LAVA_SPIN_BASE, angle, rate: LAVA_SPIN_BASE },
-    target: { influence: 0 },
-    colliderDepth: height,
-    owned: [],
-    hazards: [],
-    thickness: PAD_THICKNESS,
-    footprint,
-    solid: { type: "circle", r: radius },
-    walkRadius: footprint.r,
-    radius,
-    height,
-    squish: 0,
-    squishV: 0,
-    loaded: false,
-    get sink() {
-      return this.height * SQUASH * this.squish;
-    },
-    kick(amount) {
-      const amp = Math.max(0.12, Math.min(0.9, amount));
-      this.squishV += amp * 9.5;
-    },
-  };
-}
-
 function createPad(scene, spec) {
-  if (spec.food === "lavadisc") return createLavaDisc(scene, spec);
   const food = buildFood(scene, spec);
   const { mesh } = food;
   mesh.receiveShadows = true;
@@ -801,35 +414,41 @@ function createPad(scene, spec) {
   food.rigid?.(mesh);
   const walkRadius =
     food.footprint.type === "circle" ? food.footprint.r : Math.min(food.footprint.hx, food.footprint.hz);
-  return {
+  // Under 1 for the platforms, so a landing only nudges them.
+  const give = spec.give ?? food.squish?.give ?? 1;
+  const pad = {
     id: spec.id,
     kind: spec.kind,
     role: spec.role,
     food: spec.food,
+    row: spec.row ?? 0,
+    wax: null,
     mesh,
     target,
     colliderDepth: PAD_THICKNESS * 0.82,
     owned: [],
-    hazards: [],
     thickness: PAD_THICKNESS,
     footprint: food.footprint,
     solid: food.solid,
     hull: food.hull,
     walkRadius,
-    radius: spec.radius ?? 1.9,
+    radius: spec.radius ?? DUMPLING_RADIUS,
     height: food.top - food.bottom,
     squish: 0,
     squishV: 0,
     loaded: false,
+    spring: { ...SPRING, ...food.squish },
+    gel: Boolean(food.squish),
     get sink() {
-      return this.height * SQUASH * this.squish;
+      return this.height * this.spring.depth * this.squish;
     },
     kick(amount) {
-      const spring = spec.kind === "spring";
-      const amp = Math.max(0.12, Math.min(spring ? 1 : 0.9, amount));
-      this.squishV += amp * (spring ? 11 : 9.5);
+      const amp = Math.max(0.12, Math.min(0.9, amount));
+      this.squishV += amp * 9.5 * give;
     },
   };
+  if (spec.wax && food.shell) pad.wax = addWax(scene, pad, food.shell, { color: spec.wax, seed: spec.seed });
+  return pad;
 }
 
 /**
@@ -841,6 +460,7 @@ function addSquishMorph(scene, mesh, food) {
   const { bottom, top } = food;
   const height = top - bottom;
   const { bx, bz, from } = food.deform;
+  const depth = food.squish?.depth ?? SPRING.depth;
   const squished = new Float32Array(rest.length);
   for (let i = 0; i < rest.length; i += 3) {
     const y = rest[i + 1];
@@ -848,7 +468,7 @@ function addSquishMorph(scene, mesh, food) {
     const above = Math.min(1, Math.max(0, (t - from) / (1 - from)));
     const bulge = Math.sin(Math.PI * (0.18 + 0.64 * above)) * (from > 0 ? Math.min(1, above * 3) : 1);
     squished[i] = rest[i] * (1 + bx * bulge);
-    squished[i + 1] = bottom + (y - bottom) * (1 - SQUASH);
+    squished[i + 1] = bottom + (y - bottom) * (1 - depth);
     squished[i + 2] = rest[i + 2] * (1 + bz * bulge);
   }
   const normals = new Float32Array(squished.length);
@@ -878,7 +498,7 @@ function hullShape(scene, name, points) {
 }
 
 function addBody(scene, pad) {
-  // The collider is a fixed shape. The morph never changes it.
+  // The collider is a fixed shape. Neither the morph nor a dumpling's turning changes it.
   const top = pad.thickness;
   const height = pad.colliderDepth;
   const print = pad.solid ?? pad.footprint;
@@ -897,16 +517,11 @@ function addBody(scene, pad) {
   }
   shape.material = { friction: 0.85, restitution: 0 };
   pad.mesh.computeWorldMatrix(true);
-  const moving = Boolean(pad.motion);
-  const body = new PhysicsBody(pad.mesh, moving ? PhysicsMotionType.ANIMATED : PhysicsMotionType.STATIC, false, scene);
+  const body = new PhysicsBody(pad.mesh, PhysicsMotionType.STATIC, false, scene);
   body.shape = shape;
   body.setMassProperties({ mass: 0 });
   body.disablePreStep = true;
   pad.body = body;
-  if (moving) {
-    pad.motion.target = new Vector3();
-    pad.motion.rotation = Quaternion.RotationYawPitchRoll(pad.meshYaw ?? 0, 0, 0);
-  }
 }
 
 function addMarker(scene, pad) {
@@ -918,7 +533,8 @@ function addMarker(scene, pad) {
     material.specularColor = Color3.Black();
     return material;
   });
-  if (pad.role === "checkpoint") {
+  // A checkpoint with a giant button doesn't need the ring as well.
+  if (pad.role === "checkpoint" && !pad.button && !pad.props) {
     const ring = MeshBuilder.CreateTorus(
       `${pad.id}-ring`,
       { diameter: pad.walkRadius * 2.15, thickness: 0.05, tessellation: 28 },
@@ -933,7 +549,8 @@ function addMarker(scene, pad) {
   }
   const pole = MeshBuilder.CreateCylinder(`${pad.id}-pole`, { height: 1.5, diameter: 0.055 }, scene);
   pole.parent = pad.mesh;
-  pole.position.set(pad.walkRadius * 0.75, pad.thickness + 0.65, 0.5);
+  const [poleX, poleZ] = pad.props?.pole ?? [pad.walkRadius * 0.75, 0.5];
+  pole.position.set(poleX, pad.thickness + 0.65, poleZ);
   pole.material = gold;
   pole.isPickable = false;
 
@@ -954,23 +571,22 @@ function addMarker(scene, pad) {
   flagMat.backFaceCulling = false;
   const flag = MeshBuilder.CreatePlane(`${pad.id}-flag`, { width: 0.62, height: 0.31 }, scene);
   flag.parent = pad.mesh;
-  flag.position.set(pad.walkRadius * 0.75 + 0.34, pad.thickness + 1.22, 0.5);
+  flag.position.set(poleX + 0.34, pad.thickness + 1.22, poleZ);
   flag.material = flagMat;
   flag.isPickable = false;
   pad.owned.push(flagMat, label);
 }
 
 export function stepSquish(pad, dt) {
-  const rest = pad.loaded ? 0.1 : 0;
+  const { stiffness, damping, depth } = pad.spring ?? SPRING;
+  const rest = pad.loaded ? (pad.spring?.rest ?? SPRING.rest) : 0;
   if (Math.abs(pad.squish - rest) < 0.002 && Math.abs(pad.squishV) < 0.01) {
     pad.squish = rest;
     pad.squishV = 0;
     if (pad.target.influence !== rest) pad.target.influence = rest;
+    pad.wax?.squash(rest * depth);
     return;
   }
-  const spring = pad.kind === "spring";
-  const stiffness = spring ? 150 : 115;
-  const damping = spring ? 6.5 : 7.5;
   const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
   const h = dt / steps;
   for (let i = 0; i < steps; i += 1) {
@@ -986,4 +602,5 @@ export function stepSquish(pad, dt) {
     pad.squishV = Math.max(0, pad.squishV);
   }
   pad.target.influence = pad.squish;
+  pad.wax?.squash(pad.squish * depth);
 }

@@ -190,7 +190,7 @@ function buildCore(scene) {
   return group;
 }
 
-/** Decorative lava blobs leaping in the distance. No collision; the real ones live in hazards.js. */
+/** Decorative lava blobs leaping in the distance. No collision. */
 function buildFireballs(group, count) {
   const scene = group.scene;
   const core = new StandardMaterial("bgFireCore", scene);

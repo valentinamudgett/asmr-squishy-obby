@@ -223,8 +223,9 @@ export function createChristmas(scene, { world, graphics, pads }) {
       return mesh;
     };
     if (pad.role === "checkpoint" || pad.role === "start") {
-      add(kit.tree, -r * 0.7, top, -0.35, 1.3, 0, false);
-      if (pad.role === "checkpoint") add(kit.cane, -r * 0.62, top, r * 0.45, 1, Math.PI * 0.25, true);
+      const [first, second] = pad.props?.items ?? [[-r * 0.7, -0.35], [-r * 0.62, r * 0.45]];
+      add(kit.tree, first[0], top, first[1], 1.3, 0, false);
+      if (pad.role === "checkpoint") add(kit.cane, second[0], top, second[1], 1, Math.PI * 0.25, true);
       return;
     }
     if (r < 1.1 || pad.index % 3 !== 0) return;

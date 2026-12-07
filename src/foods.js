@@ -43,6 +43,12 @@ export function footprintFor(spec) {
     const walk = (spec.size ?? 2.4) / 2 - 0.2;
     return { type: "box", hx: walk, hz: walk };
   }
+  if (spec.food === "platform") {
+    const walk = (spec.size ?? 11) / 2 - 0.15;
+    return { type: "box", hx: walk, hz: walk };
+  }
+  if (spec.food === "floor") return { type: "box", hx: (spec.size ?? 22) / 2 - 0.2, hz: (spec.size ?? 22) / 2 - 0.2 };
+  if (spec.food === "balcony") return { type: "box", hx: (spec.depth ?? 4.4) / 2 - 0.1, hz: (spec.width ?? 5) / 2 - 0.1 };
   if (spec.food === "butter") return { type: "box", hx: 1.75 / 2 - 0.12, hz: 4 / 2 - 0.12 };
   if (spec.food === "carrot") {
     const reach = 0.7 * 4.3;
@@ -174,7 +180,7 @@ export function colliderFromMesh(mesh, kind) {
  * Returns the merged squishy mesh, rigid extras, the collider footprint, and squish tuning.
  */
 export function buildFood(scene, spec) {
-  const builders = { dumpling, cheese, butter, carrot, cucumber, jelly, blob, needoh };
+  const builders = { dumpling, cheese, butter, carrot, cucumber, jelly, blob, needoh, platform, floor, balcony };
   const food = builders[spec.food](scene, spec);
   const round = spec.food === "dumpling" || spec.food === "blob";
   const collider = colliderFromMesh(food.body, round ? "circle" : "box");
@@ -441,20 +447,174 @@ function cheese(scene, spec) {
   const hole = hexToColor3("#eba92a");
   setColors(body, (_x, _y, _z, index) => mix(base, hole, shade[index]));
 
-  const face = buildFace(scene, body, {
-    origin: new Vector3(0, cy + 0.08, -10),
-    direction: new Vector3(0, 0, 1),
-    scale: 1.25,
-  });
   return {
     body,
-    face,
+    face: [],
     top,
     bottom,
     footprint: footprintFor(spec),
     deform: { bx: 0.22, bz: 0.22, from: 0 },
     surface: { roughness: 0.62, coat: 0.18 },
   };
+}
+
+/** A square quilted mat with puffy tiles: the big start, or a tiny button platform. */
+function platform(scene, spec) {
+  const size = spec.size ?? 11;
+  const height = 1.2;
+  const top = PAD_TOP;
+  const bottom = top - height;
+  const body = roundedBox(scene, `${spec.id}-platform`, {
+    width: size,
+    height,
+    depth: size,
+    radius: 0.38,
+    segments: 56,
+  });
+  body.position.y = (top + bottom) / 2;
+  body.bakeCurrentTransformIntoVertices();
+  const tiles = Math.max(2, Math.round(size / 1.4));
+  const tile = size / tiles;
+  const half = size / 2;
+  const positions = body.getVerticesData(VertexBuffer.PositionKind);
+  const seam = new Float32Array(positions.length / 3);
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i];
+    const z = positions[i + 2];
+    const u = (x + half) / tile;
+    const v = (z + half) / tile;
+    const pillow = Math.sin(Math.PI * (u - Math.floor(u))) * Math.sin(Math.PI * (v - Math.floor(v)));
+    const crown = smoothstep(top - 0.3, top - 0.02, positions[i + 1]);
+    positions[i + 1] += 0.07 * (pillow ** 0.6 - 1) * crown;
+    seam[i / 3] = (1 - pillow ** 0.35) * crown;
+  }
+  body.setVerticesData(VertexBuffer.PositionKind, positions);
+  smoothNormals(body);
+  const pink = hexToColor3(spec.tint ?? "#ffc9dc");
+  const cream = hexToColor3("#fff1d2");
+  const stitch = mix(pink, new Color3(0.55, 0.2, 0.3), 0.22);
+  const side = mix(pink, new Color3(0.55, 0.2, 0.3), 0.08);
+  setColors(body, (x, y, z, index) => {
+    const checker = (Math.floor((x + half) / tile) + Math.floor((z + half) / tile)) % 2;
+    const face = mix(checker ? pink : cream, stitch, seam[index] * 0.8);
+    return mix(side, face, smoothstep(top - 0.45, top - 0.05, y));
+  });
+
+  return {
+    body,
+    face: [],
+    top,
+    bottom,
+    footprint: footprintFor(spec),
+    deform: { bx: 0.03, bz: 0.03, from: 0 },
+    surface: { roughness: 0.6, coat: 0.25 },
+  };
+}
+
+/** The square quilted floor of the tall room: the same puffy checker as the platform, reaching wall to wall. */
+function floor(scene, spec) {
+  const size = spec.size ?? 22;
+  const height = 1.2;
+  const top = PAD_TOP;
+  const bottom = top - height;
+  const body = roundedBox(scene, `${spec.id}-floor`, { width: size, height, depth: size, radius: 0.3, segments: 100 });
+  body.position.y = (top + bottom) / 2;
+  body.bakeCurrentTransformIntoVertices();
+  const tile = 1.4;
+  const rim = size / 2 - 0.3;
+  const positions = body.getVerticesData(VertexBuffer.PositionKind);
+  const seam = new Float32Array(positions.length / 3);
+  for (let i = 0; i < positions.length; i += 3) {
+    const u = positions[i] / tile;
+    const v = positions[i + 2] / tile;
+    const pillow = Math.sin(Math.PI * (u - Math.floor(u))) * Math.sin(Math.PI * (v - Math.floor(v)));
+    const inside = Math.max(Math.abs(positions[i]), Math.abs(positions[i + 2]));
+    const crown = smoothstep(top - 0.3, top - 0.02, positions[i + 1]) * (1 - smoothstep(rim - 0.6, rim, inside));
+    positions[i + 1] += 0.07 * (pillow ** 0.6 - 1) * crown;
+    seam[i / 3] = (1 - pillow ** 0.35) * crown;
+  }
+  body.setVerticesData(VertexBuffer.PositionKind, positions);
+  smoothNormals(body);
+  const pink = hexToColor3(spec.tint ?? "#ffc9dc");
+  const cream = hexToColor3("#fff1d2");
+  const stitch = mix(pink, new Color3(0.55, 0.2, 0.3), 0.22);
+  const side = mix(pink, new Color3(0.55, 0.2, 0.3), 0.08);
+  setColors(body, (x, y, z, index) => {
+    const checker = (Math.floor(x / tile) + Math.floor(z / tile)) % 2 !== 0;
+    const face = mix(checker ? pink : cream, stitch, seam[index] * 0.8);
+    return mix(side, face, smoothstep(top - 0.45, top - 0.05, y));
+  });
+  return {
+    body,
+    face: [],
+    top,
+    bottom,
+    footprint: footprintFor(spec),
+    deform: { bx: 0.01, bz: 0.01, from: 0 },
+    surface: { roughness: 0.6, coat: 0.25 },
+  };
+}
+
+/**
+ * A thin landing floor that sticks out from the tall room's wall, for a checkpoint. Local +x points into the
+ * room and z runs along the wall; its straight back edge sits flush on the wall.
+ */
+function balcony(scene, spec) {
+  const depth = spec.depth ?? 4.4;
+  const width = spec.width ?? 5;
+  const height = 0.36;
+  const top = PAD_TOP;
+  const bottom = top - height;
+  const back = -depth / 2;
+  const body = roundedBox(scene, `${spec.id}-balcony`, { width: depth, height, depth: width, radius: 0.14, segments: 24 });
+  body.position.y = (top + bottom) / 2;
+  body.bakeCurrentTransformIntoVertices();
+  const positions = body.getVerticesData(VertexBuffer.PositionKind);
+  const trim = new Float32Array(positions.length / 3);
+  for (let i = 0; i < positions.length; i += 3) {
+    const edge = Math.min(depth / 2 - Math.abs(positions[i]), width / 2 - Math.abs(positions[i + 2]));
+    trim[i / 3] = smoothstep(0.34, 0.26, edge) * smoothstep(0.14, 0.22, edge);
+  }
+  smoothNormals(body);
+  const tint = hexToColor3(spec.tint ?? "#ffe08a");
+  const light = mix(tint, Color3.White(), 0.35);
+  const stitch = mix(tint, new Color3(0.55, 0.3, 0.1), 0.3);
+  const side = mix(tint, new Color3(0.55, 0.3, 0.1), 0.12);
+  setColors(body, (_x, y, _z, index) => mix(side, mix(light, stitch, trim[index]), smoothstep(top - 0.2, top - 0.04, y)));
+  return {
+    body,
+    face: [],
+    top,
+    bottom,
+    footprint: footprintFor(spec),
+    deform: { bx: 0.02, bz: 0.02, from: 0 },
+    surface: { roughness: 0.6, coat: 0.25 },
+    rigid: (parent) => brackets(scene, spec, parent, back, width, bottom, side),
+  };
+}
+
+/** Two soft cones under a balcony's back edge, so it looks held up by the wall. */
+function brackets(scene, spec, parent, back, width, bottom, color) {
+  const material = shared(scene, "balconyBracket", () => {
+    const made = new PBRMaterial("balconyBracket", scene);
+    made.albedoColor = color.toLinearSpace();
+    made.metallic = 0;
+    made.roughness = 0.65;
+    return made;
+  });
+  for (const side of [-1, 1]) {
+    const z = side * width * 0.28;
+    const cone = MeshBuilder.CreateCylinder(
+      `${spec.id}-bracket`,
+      { height: 0.9, diameterTop: 0.6, diameterBottom: 0.1, tessellation: 20 },
+      scene,
+    );
+    cone.parent = parent;
+    cone.position.set(back + 0.32, bottom - 0.45, z);
+    cone.material = material;
+    cone.isPickable = false;
+    cone.receiveShadows = true;
+  }
 }
 
 function butter(scene, spec) {
@@ -476,15 +636,11 @@ function butter(scene, spec) {
   const shadow = hexToColor3("#eedb86");
   setColors(body, (_x, y) => mix(shadow, base, smoothstep(bottom, top, y)));
 
-  const face = buildFace(scene, body, {
-    origin: new Vector3(0, (top + bottom) / 2 + 0.06, -10),
-    direction: new Vector3(0, 0, 1),
-    scale: 1.05,
-  });
   return {
     body,
-    face,
+    face: [],
     decal: butterLabel(scene, spec.id, top, width, length),
+    shell: { width, height, depth: length, top, bottom },
     top,
     bottom,
     footprint: footprintFor(spec),
@@ -566,14 +722,9 @@ function jelly(scene, spec) {
     return paint(grain, new Color3(1, 0.98, 0.95));
   });
 
-  const face = buildFace(scene, body, {
-    origin: new Vector3(0, (top + bottom) / 2 + 0.05, -10),
-    direction: new Vector3(0, 0, 1),
-    scale: 1.2,
-  });
   return {
     body,
-    face,
+    face: [],
     extra: sugar,
     top,
     bottom,
@@ -583,7 +734,7 @@ function jelly(scene, spec) {
   };
 }
 
-/** A puffy see-through blue gel cube with a wink, like the NeeDoh on the logo. */
+/** A puffy see-through blue gel cube, like the NeeDoh on the logo. The squishiest of them all. */
 function needoh(scene, spec) {
   const size = spec.size ?? 2.4;
   const height = 1.75;
@@ -608,19 +759,15 @@ function needoh(scene, spec) {
     return mix(mix(deep, gel, up), glow, Math.min(1, inner * 1.4) * up * 0.7);
   });
 
-  const face = buildFace(scene, body, {
-    origin: new Vector3(0, (top + bottom) / 2 + 0.05, -10),
-    direction: new Vector3(0, 0, 1),
-    scale: 1.25,
-    wink: true,
-  });
   return {
     body,
-    face,
+    face: [],
     top,
     bottom,
     footprint: footprintFor(spec),
-    deform: { bx: 0.34, bz: 0.34, from: 0 },
+    deform: { bx: 0.58, bz: 0.58, from: 0 },
+    // Gel: squashes deeper, sinks you in further, and wobbles on long after you land or step off.
+    squish: { depth: 0.64, stiffness: 42, damping: 2.1, rest: 0.26, give: 1.6 },
     surface: { roughness: 0.12, coat: 1, glow: "#03141f" },
   };
 }
@@ -760,14 +907,9 @@ function carrot(scene, spec) {
   stem.rotation.x = -0.55;
   paint(stem, leafColor);
 
-  const face = buildFace(scene, body, {
-    origin: new Vector3(0, yc - 0.04, -10),
-    direction: new Vector3(0, 0, 1),
-    scale: 0.82,
-  });
   return {
     body,
-    face,
+    face: [],
     extra: [...leaves, stem],
     top,
     bottom,
@@ -832,14 +974,9 @@ function cucumber(scene, spec) {
   const dark = hexToColor3("#8f9629");
   setColors(body, (_x, _y, _z, index) => mix(mix(dark, base, stripe[index] * 0.6 + 0.4), light, shade[index]));
 
-  const face = buildFace(scene, body, {
-    origin: new Vector3(0, yc - 0.02, -10),
-    direction: new Vector3(0, 0, 1),
-    scale: 0.8,
-  });
   return {
     body,
-    face,
+    face: [],
     top,
     bottom,
     footprint: footprintFor(spec),

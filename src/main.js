@@ -18,6 +18,7 @@ import havokWasmUrl from "@babylonjs/havok/lib/esm/HavokPhysics.wasm?url";
 import { createAudio } from "./audio.js";
 import { createLavaPop } from "./boom.js";
 import { createBots } from "./bot.js";
+import { bindTrolls } from "./botTroll.js";
 import { awardLevelCoin, createCoinPop, earnCoins, grantCoasterPurse, LEVEL_COINS, loadCoins, spendCoins } from "./coins.js";
 import { bindCoasterShop, COASTER_LEVEL, createCoaster, RIDE_PAY } from "./coaster.js";
 import { bindTowerPlaces, bindTowerShop, createTower, PLACES } from "./tower.js";
@@ -68,7 +69,7 @@ import {
   SHAPES,
   SKIN_SWATCHES,
 } from "./look.js";
-import { courseClock, courseDay, courseSeed, createOnline } from "./online.js";
+import { courseClock, courseDay, createOnline } from "./online.js";
 import { drawShoePicture, shoeFor } from "./shoes.js";
 import {
   cleanOutfitParts,
@@ -138,11 +139,12 @@ const shopEl = document.querySelector("#shop");
 const qualityNote = document.querySelector("#quality-note");
 const showDebug = new URLSearchParams(location.search).has("debug");
 const BEST_KEY = "asmr-squishy-obby:best";
+/** The level of the last checkpoint button pressed. Kept apart from BEST_KEY, which the prison and coaster still read. */
+const CHECKPOINT_KEY = "asmr-squishy-obby:checkpoint";
 const PLAYER_KEY = "asmr-squishy-obby:player";
 const NY_AIM_RAISE = 0.5;
-/** How long a fall off the course lasts, from leaving the ground, before you are put back on your last safe pad. */
-const FALL_SECONDS = 2.5;
-const MIN_PLUNGE_SECONDS = 0.5;
+/** A drop this far onto the room's floor is a fall back to the start, not just a hop. */
+const FLOOR_FALL = 4;
 /** Paid once, the first time you break out of Capybara Prison. */
 const ESCAPE_COINS = 25;
 /** How long the screen goes dark between touching the level-50 checkpoint and waking up in the cell. */
@@ -292,29 +294,12 @@ async function bootGame() {
   if (best >= COASTER_LEVEL && grantCoasterPurse(coins)) showCoins();
   const day = courseDay();
   let coaster = null;
+  // The whole course is built up front; the rest of the hooks below run over course.pads once they exist.
   const course = createCourse(scene, {
     onAdd(pad) {
       audio.attachPad(pad).catch((error) => console.warn("Pad sound failed", error));
-      graphics?.addPad(pad);
-      for (const season of Object.values(seasons)) season.addPad(pad);
-      prison?.addPad(pad);
-      coaster?.mark(pad);
     },
-    onRemove(pad) {
-      audio.detachPad(pad);
-      graphics?.removePad(pad);
-      for (const season of Object.values(seasons)) season.removePad(pad);
-      prison?.removePad(pad);
-      coaster?.unmark(pad);
-      if (pad.flight) graphics?.removeStair(pad.flight);
-    },
-    onStair(flight) {
-      graphics?.addStair(flight);
-    },
-    onHazards(pad) {
-      graphics?.addHazards(pad);
-    },
-  }, isPrisonLevel(best) ? PRISON_LEVEL : best, courseSeed(day));
+  }, loadCheckpoint());
 
   const avatar = buildAvatar(scene);
   avatar.apply(look);
@@ -393,7 +378,6 @@ async function bootGame() {
   graphics = createGraphics(scene, player.camera, world);
   for (const mesh of avatar.parts) graphics.shadow.addShadowCaster(mesh, true);
   for (const pad of course.pads) graphics.addPad(pad);
-  for (const flight of course.flights) graphics.addStair(flight);
   graphics.apply(look.quality);
   const seasonContext = { world, graphics, pads: () => course.pads };
   seasons.halloween = createHalloween(scene, seasonContext);
@@ -613,7 +597,6 @@ async function bootGame() {
   let aimRaise = 0;
   bindStartMenu(
     (difficulty) => {
-      course.setDifficulty(difficulty);
       escape.setDifficulty(difficulty);
     },
     (background) => {
@@ -640,14 +623,47 @@ async function bootGame() {
   bindTouch(player);
   const shooting = bindShoot();
   social = bindSocial({ online, bots, ui, notify, onSay: (text) => selfBubble.say(text) });
+  const trolls = bindTrolls(scene, {
+    course,
+    bots,
+    online,
+    social,
+    coins,
+    audio,
+    onCoins: showCoins,
+    notify,
+    canTroll: () => !escape.active && !coaster.active && !tower.active && !city.active,
+    menuOpen: () => ui.startOpen || ui.settingsOpen,
+    // Trolls from other players only land out on the obby, never in a menu, a fade, or a close-up.
+    self: {
+      ready: () =>
+        !ui.startOpen && !ui.settingsOpen && !escape.active && !coaster.active && !tower.active && !city.active &&
+        !gameOver && !closeUp && !pop.active && lockIn <= 0 && coasterLock <= 0 && !avatar.dancing,
+      foot: () => selfFoot,
+      knock: (x, y, z, seconds) => player.knock(x, y, z, seconds),
+      avatar,
+      // Back on the room's floor once you've fallen to bits.
+      respawn: () => {
+        if (pop.active) return;
+        sendHome(course.pads[0]);
+        fallLock = 0.6;
+      },
+    },
+  });
 
   let fallLock = 0;
   let toastTimer = 0;
   let nextToast = null;
-  let lastSafePad = course.start;
-  // Set while a long fall off the course plays out: seconds left and the height it started from.
-  let plunge = null;
+  // The highest you've been since you last stood on something, to tell a fall from a hop.
+  let fallPeak = -Infinity;
   let airTime = 0;
+  // The butter row stick under you last frame, and the time to the next crunch while you walk on wax.
+  let rowPad = null;
+  let waxStep = 0;
+  let waxToasted = false;
+  const WAX_STEP_SECONDS = 0.32;
+  let gelStep = 0;
+  const GEL_STEP_SECONDS = 0.38;
   // Zoomed into your head: your own meshes leave the follow camera's layers (they still cast shadows).
   const eye = new Vector3();
   let selfHidden = false;
@@ -658,11 +674,10 @@ async function bootGame() {
   // Where the lava room's lava puts you back once you've popped (position, heading).
   let meltPrison = null;
   const pointAhead = (from) => {
-    const next = from.flight?.steps[0] ?? course.pads.find((pad) => pad.index > from.index);
+    const next = course.pads.find((pad) => pad.index > from.index);
     if (next) guide.show(from, next);
   };
   const sendHome = (home) => {
-    course.restoreStairs();
     const spot = course.standOn(home, FOOT_OFFSET);
     avatar.stopDance();
     player.respawn(spot, home.heading ?? 0);
@@ -673,7 +688,8 @@ async function bootGame() {
   let lockIn = 0;
   let coasterLock = 0;
   let coasterLockMode = "enter";
-  let coasterGate = false;
+  /** The button platform you're standing on, while its checkpoint is still ahead of yours. */
+  let buttonPad = null;
   const showLevel = (level) => {
     levelEl.textContent = String(level);
     showEscape(level);
@@ -694,29 +710,30 @@ async function bootGame() {
     guide.hide();
     avatar.stopDance();
     endCloseUp();
-    plunge = null;
+    fallPeak = -Infinity;
     meltHome = null;
     meltPrison = null;
-    lastSafePad = checkpointPad;
     player.respawn(spot.position, spot.heading);
     showLevel(at);
   };
-  /**
-   * Out through the prison gate onto the level-100 checkpoint, which then lets you out as usual.
-   * A main-menu visit goes back to your own checkpoint instead, so it never skips the climb.
-   */
+  /** Out through the prison gate and back to your checkpoint on the obby. The first real escape pays a bonus. */
   const leaveEscape = () => {
     const again = escape.replay;
     leavePrisonQuiet();
-    const exit = course.pads.find((pad) => pad.role === "checkpoint" && pad.level === FREEDOM_LEVEL);
-    lastSafePad = checkpointPad;
-    sendHome(again || checkpointPad.level >= FREEDOM_LEVEL || !exit ? checkpointPad : exit);
+    sendHome(checkpointPad);
     showLevel(checkpointPad.level);
-    if (again) {
-      showToast(t("toast.escaped"));
-      toastTimer = 2.4;
-      nextToast = t("toast.backToObby");
+    const lines = [t("toast.escaped")];
+    if (!again && best < FREEDOM_LEVEL) {
+      best = FREEDOM_LEVEL;
+      saveBest(best);
+      earnCoins(coins, ESCAPE_COINS);
+      showCoins();
+      lines.push(t("toast.escapeBonus").replace("{n}", String(ESCAPE_COINS)));
     }
+    lines.push(t("toast.backToObby"));
+    showToast(lines[0]);
+    toastTimer = 2.4;
+    nextToast = lines.slice(1).join(" ");
   };
   /** Steps out of the prison without moving you. The caller decides where you stand next. */
   function leavePrisonQuiet() {
@@ -777,7 +794,7 @@ async function bootGame() {
       wingShop.close();
       if (tower.active) tower.leave();
       const spot = city.enter();
-      plunge = null;
+      fallPeak = -Infinity;
       meltHome = null;
       meltPrison = null;
       guide.hide();
@@ -803,7 +820,7 @@ async function bootGame() {
       if (escape.active) leavePrisonQuiet();
       if (city.active) leaveCity();
       const spot = tower.enter();
-      plunge = null;
+      fallPeak = -Infinity;
       meltHome = null;
       meltPrison = null;
       guide.hide();
@@ -861,14 +878,12 @@ async function bootGame() {
     if (tower.active) {
       wingShop.close();
       tower.leave();
-      lastSafePad = checkpointPad;
       sendHome(checkpointPad);
       showLevel(checkpointPad.level);
       return;
     }
     if (city.active) {
       leaveCity();
-      lastSafePad = checkpointPad;
       sendHome(checkpointPad);
       showLevel(checkpointPad.level);
       return;
@@ -876,7 +891,6 @@ async function bootGame() {
     if (!escape.active) return;
     // Quitting a visit goes home quietly. Finishing through the gate still uses leaveEscape.
     leavePrisonQuiet();
-    lastSafePad = checkpointPad;
     sendHome(checkpointPad);
   }
   function beginCoasterFade(mode) {
@@ -912,12 +926,36 @@ async function bootGame() {
     }
     if (escape.active) leavePrisonQuiet();
     const spot = coaster.enter();
-    plunge = null;
+    fallPeak = -Infinity;
     meltHome = null;
     player.respawn(spot.position, spot.heading);
     showToast(t("toast.coasterYard"));
     toastTimer = 2.2;
     nextToast = t("toast.coasterHint");
+  }
+  /** The button dips and lights, and its platform becomes your checkpoint and where a new visit starts. */
+  function pressButton(pad) {
+    pad.button.press();
+    audio.blip("clank");
+    audio.blip("ding");
+    buttonPad = null;
+    checkpointPad = pad;
+    if (pad.level > best) {
+      best = pad.level;
+      saveBest(best);
+    }
+    saveCheckpoint(pad.level);
+    showLevel(pad.level);
+    payCheckpoint(pad.level);
+    showCoins();
+    coinPop.burst(course.standOn(pad, FOOT_OFFSET));
+    avatar.dance(look.dance);
+    online.dance(look.dance);
+    const last = pad.level >= course.lastLevel;
+    showToast(t("toast.checkpointButton").replace("{n}", String(pad.level)));
+    toastTimer = 1.8;
+    nextToast = last ? t("toast.courseEnd") : null;
+    if (!last) pointAhead(pad);
   }
   function doAction() {
     if (gameOver || yardShop.open || yardUpgrades.open || yardBots.open || wingShop.open || cityUi.open || cityWarp.blocking || ui.settingsOpen || ui.startOpen || coasterLock > 0) return;
@@ -966,7 +1004,7 @@ async function bootGame() {
       if (kind === "bots" || kind === "shop" || kind === "build" || kind === "decor") syncMenuMusic();
       return;
     }
-    if (coasterGate) beginCoasterFade("enter");
+    if (buttonPad) pressButton(buttonPad);
     else escape.act();
   }
   window.addEventListener("keydown", (event) => {
@@ -1000,17 +1038,6 @@ async function bootGame() {
   };
   let fightShown = "";
   showLevel(course.start.level);
-  if (isPrisonLevel(best)) {
-    const at = [BOSS_LEVEL, VENDING_LEVEL, KILLER_LEVEL, LAVA_LEVEL].find((level) => best >= level) ?? PRISON_LEVEL;
-    enterEscape(at);
-    if (at !== PRISON_LEVEL) {
-      showToast(`Level ${at}`);
-      toastTimer = 2.4;
-    }
-  } else if (best >= COASTER_LEVEL && coaster.wasHere()) {
-    const spot = coaster.enter();
-    player.respawn(spot.position, spot.heading);
-  }
   if (showDebug) window.__obby = { scene, course, player, world, audio, pop, coins, coinPop, online, bots, riders, graphics, seasons, prison, escape, coaster, tower, city, yardUpgrades, yardBots, shopkeepers, enterEscape, enterCoaster: () => beginCoasterFade("enter") };
 
   const wake = () => {
@@ -1047,50 +1074,45 @@ async function bootGame() {
       coasterLock -= dt;
       if (coasterLock <= 0) finishCoasterFade();
     }
-    const allowInput = !gameOver && !ui.settingsOpen && !ui.startOpen && !yardShop.open && !yardUpgrades.open && !yardBots.open && !wingShop.open && !cityUi.open && !cityWarp.blocking && !avatar.dancing && !pop.active && lockIn <= 0 && coasterLock <= 0 && !closeUp;
+    const allowInput = !gameOver && !ui.settingsOpen && !ui.startOpen && !yardShop.open && !yardUpgrades.open && !yardBots.open && !wingShop.open && !cityUi.open && !cityWarp.blocking && !avatar.dancing && !pop.active && lockIn <= 0 && coasterLock <= 0 && !closeUp && !trolls.holding;
     // On the prison zipline you hang from the handle: no steering until it lets go.
     // On your coaster the car carries you out along the track, then lets you off at the end.
     const holdRide = ui.settingsOpen || ui.startOpen || yardShop.open || yardUpgrades.open || yardBots.open || wingShop.open || cityUi.open || cityWarp.blocking;
     const towerHold = holdRide || avatar.dancing || pop.active || gameOver || closeUp || lockIn > 0 || coasterLock > 0;
     const towerJump = tower.climbing && !towerHold && player.consumeJump();
-    const towerMove = !plunge && !escape.active && !coaster.active && tower.active
+    const towerMove = !escape.active && !coaster.active && tower.active
       ? tower.ride(dt, { stickY: player.stick.y, jump: towerJump, hold: towerHold, auto: tower.autoClimb })
       : null;
     if (towerMove?.drop) player.respawn(towerMove.drop.position, towerMove.drop.heading);
-    const cityRide = !plunge && city.active
+    const cityRide = city.active
       ? city.drive(dt, { hold: towerHold, stickX: player.stick.x, stickY: player.stick.y })
       : null;
-    const escapeRide = plunge ? null : escape.ride(dt, holdRide);
-    const coasterRide = plunge || escapeRide || escape.active ? null : coaster.ride(dt, holdRide);
-    const liftRide = coasterRide || plunge || escapeRide || escape.active ? null : coaster.elevator(dt, holdRide);
+    const escapeRide = escape.ride(dt, holdRide);
+    const coasterRide = escapeRide || escape.active ? null : coaster.ride(dt, holdRide);
+    const liftRide = coasterRide || escapeRide || escape.active ? null : coaster.elevator(dt, holdRide);
     const ride = escapeRide ?? coasterRide ?? liftRide;
-    const frame = plunge
-      ? player.plunge(dt)
-      : ride
-        ? player.carry(dt, ride.position, ride.heading)
-        : cityRide
-          ? player.carry(dt, cityRide.position, cityRide.heading, cityRide.camera)
-          : towerMove?.carry
-            ? player.carry(dt, towerMove.carry.position, towerMove.carry.heading)
-            : player.update(dt, allowInput);
+    const frame = ride
+      ? player.carry(dt, ride.position, ride.heading)
+      : cityRide
+        ? player.carry(dt, cityRide.position, cityRide.heading, cityRide.camera)
+        : towerMove?.carry
+          ? player.carry(dt, towerMove.carry.position, towerMove.carry.heading)
+          : player.update(dt, allowInput);
     const standing = frame.grounded ? frame.pad : null;
     airTime = frame.grounded ? 0 : airTime + dt;
-    // In the prison the course keeps itself around the gate checkpoint.
     const inEscape = escape.active;
     const parked = inEscape || coaster.active || tower.active || city.active;
-    // Moving pads and hazards run on the wall clock, so online players see them in step.
+    // The dumplings turn on the wall clock, so online players see them in step.
     course.update(courseClock(day), dt, {
       standing: parked ? null : standing,
       position: parked ? checkpointPad.mesh.position : frame.position,
-      keepFrom: checkpointPad.index,
     });
-    const here = frame.pad ?? lastSafePad;
-    hereIndex = !inEscape && Number.isFinite(here.index) ? here.index : lastSafePad.index;
-    const drop = plunge ? plunge.fromY - frame.position.y : 0;
+    const here = frame.pad ?? checkpointPad;
+    hereIndex = !inEscape && Number.isFinite(here.index) ? here.index : checkpointPad.index;
     const viewLevel = tower.active || city.active ? 6 : coaster.active ? Math.max(COASTER_LEVEL, hereIndex / PADS_PER_LEVEL + 1) : hereIndex / PADS_PER_LEVEL + 1;
     player.camera.maxZ = tower.active ? 4800 : 1400;
     yardSky.sync(coaster.active || tower.active);
-    const cover = world.update(clock, dt, frame.position, viewLevel, drop, parked);
+    const cover = world.update(clock, dt, frame.position, viewLevel, 0, parked);
     // High up the skyline is below you, so stop tipping the view toward the horizon.
     player.setAimRaise(aimRaise * (1 - smoothstep(8, 120, world.altitude)));
     graphics.update(clock, cover);
@@ -1113,6 +1135,37 @@ async function bootGame() {
     yardSky.finish(coaster.active || tower.active, clock);
     prison.update(clock);
     audio.setWalking(frame.walking && !(frame.wading > 0.25));
+    // Each butter in the start row squishes as you walk onto it, and a waxed one crunches with every step.
+    const rowUnder = frame.grounded && !parked && frame.pad?.row ? frame.pad : null;
+    waxStep = Math.max(0, waxStep - dt);
+    if (rowUnder) {
+      const steppedOn = rowUnder !== rowPad && !frame.justLanded;
+      const stomp = Boolean(rowUnder.wax) && frame.walking && waxStep <= 0;
+      if (steppedOn || stomp) {
+        rowUnder.kick(rowUnder.wax ? 0.32 : 0.45);
+        audio.crunch(rowUnder, rowUnder.wax ? 4 : 5);
+      }
+      if (rowUnder.wax && (steppedOn || stomp || frame.justLanded)) {
+        rowUnder.wax.crunch(frame.foot);
+        waxStep = WAX_STEP_SECONDS;
+        if (!waxToasted) {
+          waxToasted = true;
+          showToast(t("toast.wax"));
+          toastTimer = 1.8;
+          nextToast = null;
+        }
+      }
+    }
+    // A frame over the gap between two sticks keeps the last one, so it doesn't count as a fresh step.
+    if (frame.pad || !frame.grounded) rowPad = rowUnder;
+    // Walking on a NeeDoh squelches it down with every step.
+    const gelUnder = frame.grounded && !parked && frame.pad?.gel ? frame.pad : null;
+    gelStep = Math.max(0, gelStep - dt);
+    if (gelUnder && frame.walking && gelStep <= 0) {
+      gelUnder.kick(0.34);
+      audio.crunch(gelUnder, 3);
+      gelStep = GEL_STEP_SECONDS;
+    }
     if (city.active) swimFx.update(dt, frame);
     avatar.update(dt, {
       x: frame.foot.x,
@@ -1165,7 +1218,7 @@ async function bootGame() {
     const lavaCue = pop.tick(dt, frame.foot, world.seaY);
     if (lavaCue === "boom") audio.boom();
     if (lavaCue === "done" && meltHome) {
-      const home = meltHome.removed ? checkpointPad : meltHome;
+      const home = meltHome;
       meltHome = null;
       sendHome(home);
       fallLock = 0.6;
@@ -1181,60 +1234,31 @@ async function bootGame() {
 
     // The prison's own floors aren't pads; escape.js looks after falls and catches in there.
     const coursePad = inEscape || coaster.active || tower.active || city.active ? null : frame.pad;
-    if (frame.grounded && coursePad && coursePad.index < checkpointPad.index && !pop.active && fallLock <= 0) {
-      fallLock = 0.6;
-      lastSafePad = checkpointPad;
-      sendHome(checkpointPad);
-      showToast(t("toast.backToLevel"));
-      toastTimer = 1.4;
-      nextToast = t("toast.keepGoing");
-    } else if (frame.grounded && coursePad && isSafe(coursePad)) {
-      lastSafePad = coursePad;
+    // A fall in the room just lands you lower down, or back on the floor to climb again. Nothing puts you
+    // back on your checkpoint; that only picks where your next visit starts.
+    if (!frame.grounded) fallPeak = Math.max(fallPeak, frame.position.y);
+    else {
+      if (coursePad && coursePad === course.pads[0] && fallPeak - frame.position.y > FLOOR_FALL) {
+        coursePad.kick(1);
+        showToast(t("toast.backToFloor"));
+        toastTimer = 1.8;
+        nextToast = null;
+        pointAhead(coursePad);
+      }
+      fallPeak = -Infinity;
     }
     if (frame.grounded && frame.pad && guide.pad && frame.pad !== guide.pad) guide.hide();
 
-    if (plunge) {
-      plunge.left -= dt;
-      if (plunge.left <= 0) {
-        plunge = null;
-        fallLock = 0.6;
-        sendHome(lastSafePad.removed ? checkpointPad : lastSafePad);
-        showToast(t("toast.backToLevel"));
-        toastTimer = 1.4;
-        nextToast = t("toast.keepGoing");
-      }
-    } else if (!inEscape && !coaster.active && !tower.active && !city.active && !pop.active && fallLock <= 0) {
-      const burned = frame.foot.y < world.seaY + 0.15 || course.lavaBurn(frame.position);
-      // Up high the sea is far below, so dropping past the course floor counts as the fall.
-      const dropped = !burned && course.lava.y > world.seaY + 0.5 && frame.foot.y < course.lava.y;
-      const bonked = !burned && !dropped && course.hazardHit(frame.position);
-      if (dropped) {
-        plunge = { left: Math.max(MIN_PLUNGE_SECONDS, FALL_SECONDS - airTime), fromY: frame.position.y };
-        guide.hide();
+    // The room's walls and floor catch every fall, so reaching the sea means you got out somehow. Back to the floor.
+    if (!inEscape && !coaster.active && !tower.active && !city.active && !pop.active && fallLock <= 0) {
+      if (frame.foot.y < world.seaY + 0.15 && pop.begin()) {
+        meltHome = course.pads[0];
         avatar.stopDance();
         audio.scream();
         audio.setWalking(false);
-        showToast(t("toast.falling"));
-        toastTimer = 2.2;
-        nextToast = null;
-      } else if (burned || bonked) {
-        const home = lastSafePad.removed ? checkpointPad : lastSafePad;
-        if (burned && pop.begin()) {
-          meltHome = home;
-          avatar.stopDance();
-          audio.scream();
-          audio.setWalking(false);
-          showToast(t("toast.tooHot"));
-          toastTimer = 1.6;
-          nextToast = t("toast.keepGoing");
-        } else if (!burned) {
-          fallLock = 0.6;
-          // The pad may be moving, so ask for its current top.
-          sendHome(home);
-          showToast(t("toast.ouch"));
-          toastTimer = 0.9;
-          nextToast = t("toast.keepGoing");
-        }
+        showToast(t("toast.tooHot"));
+        toastTimer = 1.6;
+        nextToast = t("toast.keepGoing");
       }
     }
     if (!escape.active && tower.active && !pop.active && coasterLock <= 0 && fallLock <= 0 && frame.foot.y < tower.fallY) {
@@ -1266,54 +1290,10 @@ async function bootGame() {
     }
     guide.update(dt, clock);
 
-    if (frame.grounded && coursePad?.role === "checkpoint" && coursePad.index > checkpointPad.index) {
-      checkpointPad = coursePad;
-      const level = coursePad.level;
-      const firstTime = level > best;
-      showLevel(level);
-      if (firstTime) {
-        best = level;
-        saveBest(best);
-      }
-      payCheckpoint(level);
-      if (level !== PRISON_LEVEL && level !== COASTER_LEVEL) {
-        avatar.dance(look.dance);
-        online.dance(look.dance);
-      }
-      if (level === PRISON_LEVEL) {
-        // The screen goes dark and you wake up in the cell (see enterEscape).
-        lockIn = LOCK_SECONDS;
-        fadeEl.classList.add("is-on");
-        audio.setWalking(false);
-      } else if (level === COASTER_LEVEL) {
-        beginCoasterFade("enter");
-        const purse = grantCoasterPurse(coins);
-        if (purse) {
-          coinPop.burst(frame.position);
-          audio.blip("ding");
-        }
-        showToast(t("toast.coaster"));
-        toastTimer = 2.2;
-        nextToast = purse ? t("toast.coasterPurse") : t("toast.coasterHint");
-      } else if (level === FREEDOM_LEVEL) {
-        const lines = [t("toast.escaped")];
-        if (firstTime) {
-          earnCoins(coins, ESCAPE_COINS);
-          lines.push(t("toast.escapeBonus").replace("{n}", String(ESCAPE_COINS)));
-        }
-        lines.push(t("toast.backToObby"));
-        pointAhead(coursePad);
-        showToast(lines[0]);
-        toastTimer = 2.4;
-        nextToast = lines.slice(1).join(" ") || null;
-      } else {
-        showToast(`Level ${level}`);
-        toastTimer = 1.6;
-        nextToast = null;
-      }
-      showCoins();
-      coinPop.burst(frame.position);
-    }
+    // A checkpoint floor only becomes your checkpoint once its button is pressed. The button fills most of
+    // the floor, so stepping on it presses it; E (or the action button) works anywhere on the floor.
+    buttonPad = frame.grounded && coursePad?.button && coursePad.index > checkpointPad.index ? coursePad : null;
+    if (buttonPad?.button.covers(frame.foot) && !ui.startOpen) pressButton(buttonPad);
 
     // Stripes only inside the prison, and not on the title or start menu. Leaving, a course
     // respawn, or pressing Play from the menu puts your own look back. The saved look is never the stripes.
@@ -1411,7 +1391,6 @@ async function bootGame() {
     yardBots.tick(dt);
     yardUpgrades.tick(dt, clock, ui.startOpen || ui.settingsOpen || yardShop.open || yardBots.open);
     syncMenuMusic();
-    coasterGate = !escape.active && !coaster.active && frame.grounded && coursePad?.role === "checkpoint" && coursePad.level === COASTER_LEVEL;
     const menus = ui.startOpen || ui.settingsOpen || yardShop.open || yardUpgrades.open || yardBots.open || wingShop.open || cityUi.open || cityWarp.blocking;
     if (shooting.take() && !menus && !gameOver) escape.shoot();
     const escapeEvents = escape.update(dt, clock, {
@@ -1487,7 +1466,7 @@ async function bootGame() {
         leaveEscape();
       }
     }
-    const action = menus || coasterLock > 0 ? null : escape.active ? escape.action : coaster.active ? coaster.action : tower.active ? tower.action : city.active ? city.action : coasterGate ? "visit" : escape.action;
+    const action = menus || coasterLock > 0 ? null : escape.active ? escape.action : coaster.active ? coaster.action : tower.active ? tower.action : city.active ? city.action : buttonPad ? "press" : escape.action;
     if (action !== actionShown) {
       actionShown = action;
       document.body.classList.toggle("can-act", action !== null);
@@ -1789,12 +1768,6 @@ function savePlayerPreferences(preferences) {
   }
 }
 
-/** A platform you can be dropped back onto: no spring launch and nothing spinning or orbiting on it. */
-function isSafe(pad) {
-  if (pad.stair) return false;
-  return pad.kind !== "spring" && !pad.hazards.some((hazard) => hazard.kind !== "fireball");
-}
-
 /** The HUD, the start menu, and the shop all show the same coin count. */
 function showCoins() {
   const text = String(coins.coins);
@@ -1822,7 +1795,7 @@ function actionText(action) {
   if (action === "homeExit") return [t("prompt.cityHomeExit"), t("hud.goOut")];
   if (action === "elevatorRide") return [t("prompt.elevatorRide"), t("hud.ride")];
   if (action === "elevatorCall") return [t("prompt.liftCall"), t("hud.call")];
-  if (action === "visit") return [t("prompt.coaster"), t("hud.visit")];
+  if (action === "press") return [t("prompt.checkpointButton"), t("hud.press")];
   if (action === "ride") return [t("prompt.coasterRide"), t("hud.ride")];
   if (action === "shop") return [t("prompt.coasterShop"), t("hud.shop")];
   if (action === "build") return [t("prompt.coasterBuild"), t("hud.build")];
@@ -1877,6 +1850,22 @@ function loadBest() {
     return Math.max(1, Number.parseInt(localStorage.getItem(BEST_KEY) ?? "1", 10) || 1);
   } catch {
     return 1;
+  }
+}
+
+function loadCheckpoint() {
+  try {
+    return Math.max(1, Number.parseInt(localStorage.getItem(CHECKPOINT_KEY) ?? "1", 10) || 1);
+  } catch {
+    return 1;
+  }
+}
+
+function saveCheckpoint(level) {
+  try {
+    localStorage.setItem(CHECKPOINT_KEY, String(level));
+  } catch {
+    // Private mode: the next visit just starts on the big platform.
   }
 }
 
@@ -2817,7 +2806,6 @@ function createGraphics(scene, camera, world) {
   pipeline.grain.animated = true;
   pipeline.grain.intensity = 9;
 
-  const casters = (pad) => [pad.mesh, ...pad.hazards.flatMap((hazard) => hazard.meshes)];
   const sunWarm = sun.diffuse.clone();
   const sunCloud = new Color3(0.93, 0.96, 1);
   const vignetteWarm = imaging.vignetteColor.clone();
@@ -2829,22 +2817,7 @@ function createGraphics(scene, camera, world) {
     shadow,
     pipeline,
     addPad(pad) {
-      for (const mesh of casters(pad)) shadow.addShadowCaster(mesh, true);
-    },
-    removePad(pad) {
-      for (const mesh of casters(pad)) shadow.removeShadowCaster(mesh, true);
-    },
-    /** Disposed hazard meshes leave the shadow list on their own; only the new ones need adding. */
-    addHazards(pad) {
-      for (const hazard of pad.hazards) {
-        for (const mesh of hazard.meshes) shadow.addShadowCaster(mesh, true);
-      }
-    },
-    addStair(flight) {
-      for (const mesh of flight.meshes) shadow.addShadowCaster(mesh, true);
-    },
-    removeStair(flight) {
-      for (const mesh of flight.meshes) shadow.removeShadowCaster(mesh, true);
+      shadow.addShadowCaster(pad.mesh, true);
     },
     update(time, cover = 0) {
       // Bloom breathes a little with the lava, then settles brighter in the clouds.

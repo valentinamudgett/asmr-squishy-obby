@@ -1972,6 +1972,185 @@ body.show-touch .chat { bottom: calc(164px + env(safe-area-inset-bottom)); }
   cursor: default;
 }
 
+.social-buttons .trolls-open {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 1px;
+  height: 58px;
+  padding: 4px 0;
+  line-height: 1;
+}
+
+.trolls-open-label { font-size: 0.62rem; font-weight: 800; }
+
+.trolls-panel { width: min(340px, calc(100vw - 90px)); }
+
+body.start-open .trolls-panel { display: none; }
+
+#trolls-close {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--ink);
+  background: white;
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.trolls-note { margin: 0 0 10px; color: #8a7186; font-size: 0.85rem; }
+
+.trolls-where {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  color: #8a4b12;
+  background: #fff1d6;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.trolls-list {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.troll-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 10px;
+  padding: 8px;
+  border-radius: 16px;
+  background: white;
+}
+
+.troll-photo {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #f8e8f1;
+  font-size: 1.4rem;
+}
+
+.troll-photo img { width: 100%; height: 100%; object-fit: cover; }
+
+.troll-row.is-blocked .player-who small { color: #b0627f; }
+
+.troll-actions {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.troll-actions button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-height: 58px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 12px;
+  color: white;
+  background: linear-gradient(135deg, #df75a9, #9d79d5);
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.troll-actions button[data-kind="explode"] { background: linear-gradient(135deg, #ffa257, #ec5f8c); }
+.troll-actions button[data-kind="kill"] { background: linear-gradient(135deg, #8d7fe6, #5a79d8); }
+
+.troll-icon { font-size: 1.15rem; line-height: 1; }
+
+.troll-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  font-size: 0.72rem;
+}
+
+.troll-price::before {
+  content: "";
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff6b0, #ffc20a 60%, #e08a08);
+  box-shadow: 0 0 0 1px #d4840c;
+}
+
+.troll-actions button.is-broke { filter: grayscale(0.9); opacity: 0.55; cursor: not-allowed; }
+.troll-actions button:disabled { filter: grayscale(1); opacity: 0.4; cursor: default; }
+
+.troll-marker {
+  position: fixed;
+  z-index: 1;
+  left: 0;
+  top: 0;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  animation: troll-marker-in 0.25s ease-out;
+}
+
+.troll-marker[hidden] { display: none; }
+
+.troll-marker-tag {
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: white;
+  background: linear-gradient(135deg, #df75a9, #9d79d5);
+  box-shadow: 0 6px 18px rgba(28, 10, 24, 0.3);
+  font-size: 0.85rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.troll-marker-tag small { margin-left: 6px; font-size: 0.72rem; opacity: 0.9; }
+
+.troll-marker-arrow {
+  width: 0;
+  height: 0;
+  border-left: 11px solid transparent;
+  border-right: 11px solid transparent;
+  border-top: 15px solid #c476a5;
+  filter: drop-shadow(0 3px 4px rgba(28, 10, 24, 0.3));
+  animation: troll-marker-bob 0.6s ease-in-out infinite alternate;
+}
+
+/* Off screen: the marker sits on the edge and the arrow points the way to them. */
+.troll-marker.is-edge { transform: translate(-50%, -50%); }
+.troll-marker.is-edge .troll-marker-arrow { animation: none; transform: rotate(var(--turn)); }
+
+@keyframes troll-marker-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes troll-marker-bob {
+  from { translate: 0 -3px; }
+  to { translate: 0 3px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .troll-marker, .troll-marker-arrow { animation: none; }
+}
+
 .start-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
