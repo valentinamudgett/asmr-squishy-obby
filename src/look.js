@@ -34,8 +34,9 @@ export const AGES = [
   { id: "adult", label: "Grown-up" },
 ];
 
-/** Smooth human body, or a classic blocky one with box torso, arms, and legs. */
+/** Roblox-style slim torso with chunky blocky legs, smooth human body, or classic all-blocky body. */
 export const SHAPES = [
+  { id: "doll", label: t("shape.doll") },
   { id: "human", label: t("shape.human") },
   { id: "blocky", label: t("shape.blocky") },
 ];
@@ -66,6 +67,9 @@ export function necklaceSaved(value) {
 }
 
 export const HAIR_STYLES = [
+  { id: "bubblebraids", label: t("hair.bubblebraids") },
+  { id: "coquettecurls", label: t("hair.coquettecurls") },
+  { id: "chunkybraids", label: t("hair.chunkybraids") },
   { id: "softwaves", label: t("hair.softwaves") },
   { id: "straight", label: t("hair.straight") },
   { id: "wolfcut", label: t("hair.wolfcut") },
@@ -121,8 +125,44 @@ export function defaultHair(body) {
 
 export const SKIN_SWATCHES = ["#ffe0c8", "#eab892", "#d29a6c", "#a8714a", "#6e4630"];
 
-/** Presets with a `body` also switch girl/boy and hair style; the rest keep the current body. */
+/** Presets with a `body` also switch girl/boy and hair style; ones without `face` keep the player's chosen face. */
 export const PRESETS = [
+  {
+    name: t("preset.sagey2k"),
+    body: "girl",
+    age: "teen",
+    shape: "doll",
+    hair: "bubblebraids",
+    hairColor: "#5c4438",
+    outfit: "y2k",
+    skinColor: "#e8be9e",
+    bow: false,
+    clothes: { hat: "sagecap", top: "sagetank", bottom: "sagecargo", socks: "none", neck: "none" },
+  },
+  {
+    name: t("preset.pinkcoquette"),
+    body: "girl",
+    age: "teen",
+    shape: "doll",
+    hair: "coquettecurls",
+    hairColor: "#f2e0be",
+    outfit: "y2k",
+    skinColor: "#e5b998",
+    bow: false,
+    clothes: { hat: "bowband", top: "pinkcami", bottom: "lacepants", socks: "pinksocks", neck: "locket" },
+  },
+  {
+    name: t("preset.berrybraids"),
+    body: "girl",
+    age: "teen",
+    shape: "doll",
+    hair: "chunkybraids",
+    hairColor: "#442d24",
+    outfit: "y2k",
+    skinColor: "#e0b390",
+    bow: false,
+    clothes: { hat: "berryband", top: "berrycrop", bottom: "jeanshorts", socks: "brownsocks", neck: "goldpendant" },
+  },
   { name: "Classic", face: "glam", hairColor: "#f4e2b8", outfit: "y2k", skinColor: "#eab892", bow: false },
   { name: "Dumpling", face: "glam", hairColor: "#9fc8ff", outfit: "butterfly", skinColor: "#ffe0c8", bow: true },
   { name: "Rainbow", face: "glam", hairColor: "rainbow", outfit: "skater", skinColor: "#d29a6c", bow: true },
@@ -144,7 +184,7 @@ export function defaultLook() {
     body: "girl",
     hair: "softwaves",
     age: "kid",
-    shape: "human",
+    shape: "doll",
     hands: "simple",
     face: FACES[0].id,
     faceParts: defaultFaceParts(),

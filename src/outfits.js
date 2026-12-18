@@ -698,8 +698,14 @@ export function drawOutfitPicture(ctx, w, h, outfit, skin = "#eab892") {
   const soleH = { sneaker: 0.026, skate: 0.022, chunky: 0.032, boot: 0.016, maryjane: 0.014, loafer: 0.014 }[shoe.style];
   for (const x of [0.34, 0.52]) {
     piece(outfit.thigh, x, 0.5, 0.14, 0.2, 0.03);
+    if (outfit.shorts) {
+      const h = outfit.jeanShorts ? 0.135 : 0.08;
+      piece(outfit.shorts, x - 0.005, 0.5, 0.15, h, 0.02);
+      if (outfit.shortCuff) piece(outfit.shortCuff, x - 0.01, 0.5 + h - 0.028, 0.16, 0.032, 0.012);
+    }
     piece(outfit.shin, x, 0.68, 0.14, 0.19, 0.03);
-    if (shoe.socks) piece(shoe.socks, x + 0.005, 0.81, 0.13, 0.09, 0.02);
+    if (outfit.crewSock) piece(outfit.crewSock, x, 0.77, 0.14, 0.12, 0.02);
+    else if (shoe.socks) piece(shoe.socks, x + 0.005, 0.81, 0.13, 0.09, 0.02);
     piece(shoe.upper, x - 0.025, shoeTop, 0.19, 0.935 - shoeTop, 0.035);
     piece(shoe.sole, x - 0.03, 0.935 - soleH, 0.2, soleH + 0.006, 0.01);
     if (shoe.style === "boot") piece(shoe.trim, x - 0.02, 0.775, 0.18, 0.04, 0.018);
@@ -730,7 +736,46 @@ export function drawOutfitPicture(ctx, w, h, outfit, skin = "#eab892") {
   if (outfit.crop) piece("skin", 0.29, 0.385, 0.42, 0.075, 0);
   if (outfit.waist) {
     const long = outfit.waistTop < 0;
-    piece(outfit.waist, 0.29, long ? 0.495 : 0.455, 0.42, long ? 0.03 : 0.065, 0.01);
+    const wy = long ? 0.495 : 0.455;
+    const wh = long ? 0.03 : 0.065;
+    piece(outfit.waist, 0.29, wy, 0.42, wh, 0.01);
+    if (outfit.jeanShorts) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(238, 188, 92, 0.9)";
+      ctx.lineWidth = Math.max(1, w * 0.014);
+      // Waistband topstitching.
+      ctx.beginPath();
+      ctx.moveTo(X(0.3), Y(wy + wh * 0.46));
+      ctx.lineTo(X(0.7), Y(wy + wh * 0.46));
+      ctx.stroke();
+      // Fly J-stitch.
+      ctx.beginPath();
+      ctx.moveTo(X(0.5), Y(wy + wh * 0.48));
+      ctx.lineTo(X(0.5), Y(wy + wh + 0.038));
+      ctx.quadraticCurveTo(X(0.528), Y(wy + wh + 0.038), X(0.528), Y(wy + wh + 0.012));
+      ctx.stroke();
+      // Front scoop pockets.
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(X(0.5 + side * 0.1), Y(wy + wh * 0.52));
+        ctx.quadraticCurveTo(X(0.5 + side * 0.125), Y(wy + wh + 0.02), X(0.5 + side * 0.195), Y(wy + wh + 0.006));
+        ctx.stroke();
+      }
+      // Belt loops.
+      ctx.fillStyle = "#3c6496";
+      for (const lx of [0.355, 0.445, 0.555, 0.645]) {
+        ctx.fillRect(X(lx - 0.009), Y(wy + 0.002), X(0.018), Y(wh * 0.46));
+      }
+      // Brass button.
+      ctx.fillStyle = "#e6b85c";
+      ctx.beginPath();
+      ctx.arc(X(0.5), Y(wy + wh * 0.26), X(0.018), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(65, 42, 12, 0.65)";
+      ctx.lineWidth = Math.max(0.8, w * 0.008);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   if (outfit.belt) piece(outfit.belt, 0.29, 0.485, 0.42, 0.035, 0.01);
   if (outfit.skirt) {
@@ -928,6 +973,8 @@ export function paintPattern(ctx, size, pattern) {
     return;
   }
   if (pattern.type === "jeans") paintJeans(ctx, size);
+  if (pattern.type === "classicdenim") paintClassicDenim(ctx, size);
+  if (pattern.type === "classicdenimcuff") paintClassicDenimCuff(ctx, size);
 }
 
 /** One ruffled tier per tile: light at the seam, shadowed into the fold, with a scalloped lace edge. */
@@ -986,7 +1033,16 @@ function paintRib(ctx, size, pattern) {
   ctx.fillStyle = pattern.base;
   ctx.fillRect(0, 0, size, size);
   ctx.strokeStyle = pattern.line;
-  ctx.lineWidth = s(0.025);
+  ctx.lineWidth = s(0.022);
+  if (pattern.vertical) {
+    for (let x = 0.03125; x < 1; x += 0.0625) {
+      ctx.beginPath();
+      ctx.moveTo(s(x), 0);
+      ctx.lineTo(s(x), size);
+      ctx.stroke();
+    }
+    return;
+  }
   for (let y = 0.03125; y < 1; y += 0.0625) {
     ctx.beginPath();
     ctx.moveTo(0, s(y));
@@ -1028,30 +1084,35 @@ function paintLeopard(ctx, size, pattern) {
   }
 }
 
-/** Khaki twill with a flap pocket in the middle of the leg. */
+/** Khaki/sage twill with a clean flap pocket and subtle side seam. */
 function paintCargo(ctx, size, pattern) {
   const s = (value) => value * size;
   ctx.fillStyle = pattern.base;
   ctx.fillRect(0, 0, size, size);
-  twill(ctx, size, "rgba(60, 50, 30, 0.08)", 5);
-  ctx.fillStyle = "rgba(60, 50, 30, 0.12)";
-  roundRect(ctx, s(0.28), s(0.4), s(0.44), s(0.38), s(0.04));
-  ctx.fill();
-  ctx.strokeStyle = "rgba(60, 50, 30, 0.55)";
-  ctx.lineWidth = s(0.018);
-  ctx.stroke();
-  ctx.setLineDash([s(0.025), s(0.02)]);
+  twill(ctx, size, "rgba(45, 48, 36, 0.07)", 5);
+  // Subtle vertical trouser fold shading.
+  const shade = ctx.createLinearGradient(0, 0, size, 0);
+  shade.addColorStop(0, "rgba(35, 38, 28, 0.08)");
+  shade.addColorStop(0.5, "rgba(255, 255, 245, 0.06)");
+  shade.addColorStop(1, "rgba(35, 38, 28, 0.08)");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = "rgba(45, 48, 36, 0.24)";
   ctx.lineWidth = s(0.008);
-  ctx.strokeStyle = "rgba(255, 250, 230, 0.6)";
-  roundRect(ctx, s(0.31), s(0.43), s(0.38), s(0.32), s(0.03));
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.fillStyle = "rgba(60, 50, 30, 0.22)";
-  roundRect(ctx, s(0.26), s(0.34), s(0.48), s(0.12), s(0.03));
-  ctx.fill();
-  ctx.fillStyle = "#7a6f55";
   ctx.beginPath();
-  ctx.arc(s(0.5), s(0.42), s(0.022), 0, Math.PI * 2);
+  ctx.moveTo(s(0.08), 0);
+  ctx.lineTo(s(0.08), size);
+  ctx.moveTo(s(0.92), 0);
+  ctx.lineTo(s(0.92), size);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(45, 48, 36, 0.1)";
+  roundRect(ctx, s(0.32), s(0.46), s(0.36), s(0.3), s(0.03));
+  ctx.fill();
+  ctx.strokeStyle = "rgba(45, 48, 36, 0.36)";
+  ctx.lineWidth = s(0.012);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(45, 48, 36, 0.16)";
+  roundRect(ctx, s(0.3), s(0.42), s(0.4), s(0.09), s(0.024));
   ctx.fill();
 }
 
@@ -1108,6 +1169,70 @@ function paintJeans(ctx, size) {
   ctx.strokeStyle = "rgba(236, 214, 170, 0.7)";
   ctx.setLineDash([size * 0.02, size * 0.016]);
   ctx.strokeRect(size * 0.05, -4, size * 0.9, size + 8);
+  ctx.setLineDash([]);
+}
+
+/** Classic medium-blue denim with soft vertical slubbing, warm amber seam stitching, and twill weave. */
+function paintClassicDenim(ctx, size) {
+  const rand = mulberry32(41);
+  ctx.fillStyle = "#4d7ab3";
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 200; i += 1) {
+    const x = rand() * size;
+    ctx.strokeStyle = rand() < 0.55 ? `rgba(218, 232, 248, ${0.06 + rand() * 0.11})` : `rgba(24, 46, 78, ${0.06 + rand() * 0.12})`;
+    ctx.lineWidth = 1 + rand() * 1.8;
+    ctx.beginPath();
+    const y = rand() * size;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + rand() * 3 - 1.5, y + size * (0.12 + rand() * 0.36));
+    ctx.stroke();
+  }
+  const wash = ctx.createRadialGradient(size * 0.5, size * 0.45, 0, size * 0.5, size * 0.45, size * 0.55);
+  wash.addColorStop(0, "rgba(196, 218, 245, 0.22)");
+  wash.addColorStop(1, "rgba(196, 218, 245, 0)");
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, size, size);
+  twill(ctx, size, "rgba(255, 255, 255, 0.08)", 5);
+  ctx.strokeStyle = "rgba(238, 188, 92, 0.78)";
+  ctx.lineWidth = Math.max(1.2, size * 0.008);
+  ctx.setLineDash([size * 0.022, size * 0.016]);
+  ctx.strokeRect(size * 0.055, -4, size * 0.89, size + 8);
+  ctx.setLineDash([]);
+}
+
+/** Lighter cuffed/frayed underside of classic blue denim shorts. */
+function paintClassicDenimCuff(ctx, size) {
+  const rand = mulberry32(53);
+  ctx.fillStyle = "#8aaad0";
+  ctx.fillRect(0, 0, size, size);
+  twill(ctx, size, "rgba(255, 255, 255, 0.14)", 4);
+  for (let i = 0; i < 140; i += 1) {
+    const x = rand() * size;
+    ctx.strokeStyle = rand() < 0.6 ? `rgba(245, 249, 255, ${0.14 + rand() * 0.18})` : `rgba(60, 92, 134, ${0.1 + rand() * 0.12})`;
+    ctx.lineWidth = 1 + rand() * 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x, rand() * size);
+    ctx.lineTo(x + size * (0.04 + rand() * 0.08), rand() * size);
+    ctx.stroke();
+  }
+  // Soft frayed pale threads along the lower cuff edge and golden stitch above.
+  for (let i = 0; i < 90; i += 1) {
+    const x = rand() * size;
+    const len = size * (0.04 + rand() * 0.09);
+    ctx.strokeStyle = "rgba(238, 244, 252, 0.65)";
+    ctx.lineWidth = Math.max(1, size * 0.005);
+    ctx.beginPath();
+    ctx.moveTo(x, size);
+    ctx.lineTo(x + (rand() - 0.5) * size * 0.03, size - len);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(238, 188, 92, 0.82)";
+  ctx.lineWidth = Math.max(1.2, size * 0.01);
+  ctx.setLineDash([size * 0.024, size * 0.016]);
+  ctx.beginPath();
+  ctx.moveTo(0, size * 0.22);
+  ctx.lineTo(size, size * 0.22);
+  ctx.stroke();
   ctx.setLineDash([]);
 }
 
@@ -1621,6 +1746,86 @@ const DECORATIONS = {
       ctx.arc(size * x, size * y, size * r, 0, Math.PI * 2);
       ctx.fill();
     }
+  },
+  sageTie(ctx, size, s, skin) {
+    // Sage/olive halter crop tank with soft gathered folds and a dark vintage butterfly/tie-front detail.
+    bareNeck(ctx, s, skin, 0.22, 0.3, [[0.3, 0.045], [0.655, 0.045]]);
+    neckEdge(ctx, s, 0.22, 0.3, "rgba(55, 60, 46, 0.45)", 0.012);
+    // Soft washed/marbled cream highlights.
+    const wash = ctx.createRadialGradient(s(0.5), s(0.5), s(0.04), s(0.5), s(0.52), s(0.38));
+    wash.addColorStop(0, "rgba(244, 244, 232, 0.32)");
+    wash.addColorStop(1, "rgba(70, 74, 58, 0.08)");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, s(0.26), size, s(0.74));
+    // Soft gathered pleats radiating from the center.
+    ctx.strokeStyle = "rgba(52, 56, 44, 0.32)";
+    ctx.lineWidth = s(0.009);
+    for (let i = -3; i <= 3; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(s(0.5 + i * 0.09), s(0.28));
+      ctx.quadraticCurveTo(s(0.5 + i * 0.04), s(0.44), s(0.5), s(0.5));
+      ctx.stroke();
+    }
+    // Dark vintage center graphic / butterfly-tie motif.
+    ctx.fillStyle = "rgba(38, 42, 34, 0.78)";
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(s(0.5 + side * 0.055), s(0.52), s(0.055), s(0.038), side * -0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(s(0.5 + side * 0.04), s(0.6), s(0.036), s(0.05), side * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = "rgba(32, 35, 28, 0.85)";
+    ctx.lineWidth = s(0.014);
+    ctx.beginPath();
+    ctx.moveTo(s(0.5), s(0.42));
+    ctx.lineTo(s(0.5), s(0.74));
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(48, 52, 40, 0.55)";
+    ctx.lineWidth = s(0.014);
+    ctx.beginPath();
+    ctx.moveTo(0, s(0.96));
+    ctx.quadraticCurveTo(s(0.5), s(0.99), size, s(0.96));
+    ctx.stroke();
+  },
+  berrySweetheart(ctx, size, s, skin) {
+    // Deep burgundy off-shoulder sweetheart ribbed crop top with tiny front buttons and a center bow.
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(size, 0);
+    ctx.lineTo(size, s(0.2));
+    ctx.quadraticCurveTo(s(0.76), s(0.14), s(0.5), s(0.28));
+    ctx.quadraticCurveTo(s(0.24), s(0.14), 0, s(0.2));
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(42, 6, 12, 0.7)";
+    ctx.lineWidth = s(0.016);
+    ctx.beginPath();
+    ctx.moveTo(0, s(0.2));
+    ctx.quadraticCurveTo(s(0.24), s(0.14), s(0.5), s(0.28));
+    ctx.quadraticCurveTo(s(0.76), s(0.14), size, s(0.2));
+    ctx.stroke();
+    // Subtle center placket and vertical knit rib lines.
+    ctx.strokeStyle = "rgba(36, 4, 10, 0.35)";
+    ctx.lineWidth = s(0.01);
+    ctx.beginPath();
+    ctx.moveTo(s(0.5), s(0.28));
+    ctx.lineTo(s(0.5), size);
+    ctx.stroke();
+    for (const y of [0.42, 0.56, 0.7]) {
+      ctx.fillStyle = "#3a0b12";
+      ctx.beginPath();
+      ctx.arc(s(0.5), s(y), s(0.016), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 220, 225, 0.35)";
+      ctx.lineWidth = s(0.005);
+      ctx.stroke();
+    }
+    paintBow(ctx, s(0.5), s(0.31), s(0.042), "#8c2434");
+    ctx.fillStyle = "rgba(38, 5, 11, 0.4)";
+    ctx.fillRect(0, s(0.92), size, s(0.08));
   },
   tankZip(ctx, size, s, skin) {
     // A scoop neck on thin straps, a short zip with a ring pull, and a stitched cropped hem.

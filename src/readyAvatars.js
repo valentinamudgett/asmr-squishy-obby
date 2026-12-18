@@ -21,6 +21,36 @@ function girl(look) {
  * `yaw` is only for the compare render (how far the camera swings); equip ignores it.
  */
 export const READY_AVATARS = {
+  sagey2k: girl({
+    shape: "doll",
+    hair: "bubblebraids",
+    face: "glam",
+    hairColor: "#5c4438",
+    outfit: "y2k",
+    skinColor: "#e8be9e",
+    clothes: { hat: "sagecap", top: "sagetank", bottom: "sagecargo", socks: "none", neck: "none" },
+    yaw: 0,
+  }),
+  pinkcoquette: girl({
+    shape: "doll",
+    hair: "coquettecurls",
+    face: "glam",
+    hairColor: "#f2e0be",
+    outfit: "y2k",
+    skinColor: "#e5b998",
+    clothes: { hat: "bowband", top: "pinkcami", bottom: "lacepants", socks: "pinksocks", neck: "locket" },
+    yaw: 0,
+  }),
+  berrybraids: girl({
+    shape: "doll",
+    hair: "chunkybraids",
+    face: "glam",
+    hairColor: "#442d24",
+    outfit: "y2k",
+    skinColor: "#e0b390",
+    clothes: { hat: "berryband", top: "berrycrop", bottom: "jeanshorts", socks: "brownsocks", neck: "goldpendant" },
+    yaw: 0,
+  }),
   butterfly: girl({
     age: "kid",
     hair: "softwaves",
@@ -179,6 +209,9 @@ export const READY_AVATARS = {
 
 /** Coin prices, in the same 4–6 range as the other full avatar looks. */
 export const READY_PRICES = {
+  sagey2k: 0,
+  pinkcoquette: 0,
+  berrybraids: 0,
   butterfly: 5,
   track: 5,
   frill: 6,
@@ -201,6 +234,9 @@ export const READY_PRICES = {
 };
 
 export const READY_SWATCHES = {
+  sagey2k: ["#a4ab9b", "#5c4438", "#d2d4cc"],
+  pinkcoquette: ["#f3ced9", "#e6cfa8", "#6f89aa"],
+  berrybraids: ["#6e1b26", "#33221c", "#4a6fa5"],
   butterfly: ["#ffb3d1", "#bdb39a", "#f4e2b8"],
   track: ["#d3132a", "#f7f4ef", "#4a3028"],
   frill: ["#ffd0e6", "#fff6f8", "#f4e2b8"],
@@ -224,6 +260,9 @@ export const READY_SWATCHES = {
 
 /** The name shown only in the button's aria-label and title. */
 export function avatarLabel(id) {
+  if (id === "sagey2k") return t("avatar.sagey2k");
+  if (id === "pinkcoquette") return t("avatar.pinkcoquette");
+  if (id === "berrybraids") return t("avatar.berrybraids");
   if (id === "buns") return t("avatar.buns");
   if (id === "preppy") return t("avatar.preppy");
   if (id === "pretty") return t("avatar.pretty");

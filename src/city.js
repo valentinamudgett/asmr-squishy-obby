@@ -288,7 +288,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     const k = createKit(scene, node, mats);
     const a = createKit(scene, lot.anim, mats);
     buildHome(k, a, lot, style);
-    const hooks = { solid: (w, h, d, lx, y, lz) => lotSolid(lot, w, h, d, lx, y, lz) };
+    const hooks = { solid: (w, h, d, lx, y, lz, opts) => lotSolid(lot, w, h, d, lx, y, lz, opts) };
     if (lot.type === "house") OUTSIDE.houseGarage(k, a, lot, style, hooks);
     for (const name of style.out) OUTSIDE[name]?.(k, a, lot, style, hooks);
     parkLotCarts(lot);
@@ -317,13 +317,40 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
   }
 
   /** A wall the shown style adds, in the lot's frame. It goes when the lot shows another style. */
-  function lotSolid(lot, w, h, d, lx, y, lz) {
+  function lotSolid(lot, w, h, d, lx, y, lz, opts) {
     const at = lotPoint(lot, lx, lz);
-    lot.solids.push(solid(w, h, d, at.x, y, at.z));
+    lot.solids.push(solid(w, h, d, at.x, y, at.z, opts));
   }
+
+  const TERRACE_DOOR = { x: 0, z: -5.65, y: 2.29 };
+  const frontDoorOf = (lot, fallbackZ = -1.4) =>
+    lot?.style?.id === "man-terrace" ? { x: TERRACE_DOOR.x, z: TERRACE_DOOR.z } : { x: 0, z: fallbackZ };
 
   function buildHome(k, a, lot, style) {
     const { w, d, h, setback } = lot;
+    if (style.id === "man-terrace") {
+      // Custom stone massing so the generic window grid never peeks through and the carport upper frame opens to the sky.
+      const mWall = mats.stone("t-stone", "#a59f97", { blotch: 0.1, grain: 0.1, speck: 0.08, streaks: 0.05, seed: 101 });
+      const mCap = mats.stone("t-stone-l", "#b6b0a8", { blotch: 0.08, grain: 0.09, speck: 0.06, streaks: 0.04, seed: 202 });
+      const st = (bw, bh, bd, x, y, z, m = mWall) => k.texBox(bw, bh, bd, x, y, z, m, 3.6);
+      // Left + center front massing (`x: -17..+6.7, z: 0..11`), stepped just below the flanking piers & crown.
+      st(23.7, 10.6, 11.0, -5.15, 5.3, 5.5);
+      st(23.9, 0.36, 11.2, -5.15, 10.78, 5.5, mCap);
+      // Full-width rear wall (`z: 17.0..18.0`, height `h = 12`) so the backyard (`terraceCourt`) stays 100% solid.
+      st(w, h, 1.0, 0, h / 2, d - 0.5);
+      st(w + 0.2, 0.36, 1.2, 0, h + 0.18, d - 0.5, mCap);
+      // Left + center upper bridge connecting front to rear (`x: -17..+6.7, z: 11..17`).
+      st(23.7, 10.6, 6.0, -5.15, 5.3, 14.0);
+      st(23.9, 0.36, 6.2, -5.15, 10.78, 14.0, mCap);
+      // Right front lower box behind the carport (`x: +6.7..+17, z: 0..17, y: 0..5.2`) — leaves `y: 5.2..11.2` open to the sky!
+      st(10.3, 5.2, 17.0, 11.85, 2.6, 8.5);
+      // Side wings in matching textured stone (keeps terraceGarage & terraceCourt & colliders aligned).
+      for (const side of [-1, 1]) {
+        st(8, h * 0.7, d * 0.8, side * (w / 2 + 4), (h * 0.7) / 2, d * 0.45);
+        st(8.4, 0.36, d * 0.8 + 0.4, side * (w / 2 + 4), h * 0.7 + 0.18, d * 0.45, mCap);
+      }
+      return;
+    }
     const walls = mats.windows(style.id, style.wall, style.trim, style.window);
     k.windowBox(w, h, d, 0, h / 2, d / 2, walls, lot.type === "house" ? 2.8 : 3.2);
     if (lot.type === "house" && !style.flat) {
@@ -377,9 +404,9 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
       k.box(0.12, 1.8, 0.12, -0.7, 0.9, -setback + 1.55, "#7a4e2d");
     } else {
       name.place(
-        style.id === "man-terrace" ? -14 : 0,
-        lot.type === "hotel" ? 4.4 : lot.type === "mansion" ? 6 : 4.2,
-        style.id === "man-terrace" ? -2 : lot.type === "mansion" ? -4.05 : -0.6,
+        style.id === "man-terrace" ? -21.2 : 0,
+        style.id === "man-terrace" ? 4.4 : lot.type === "hotel" ? 4.4 : lot.type === "mansion" ? 6 : 4.2,
+        style.id === "man-terrace" ? -0.6 : lot.type === "mansion" ? -4.05 : -0.6,
       );
     }
     lot.signs.push(name);
@@ -401,7 +428,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
       lot.signs.push(sale);
     } else {
       const tag = createSign(scene, lot.anim, isMain ? t("city.homeSign") : t("city.ownedSign"), 3.2, 1, isMain ? "#ff6fa5" : "#3ecf8e", "#ffffff");
-      const y = Math.min(h, 9) + 3.2;
+      const y = style.id === "man-terrace" ? 14.3 : Math.min(h, 9) + 3.2;
       tag.place(0, y, -2.4);
       lot.signs.push(tag);
       if (isMain) {
@@ -556,7 +583,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
         for (const side of [-1, 1]) {
           const x = row.x !== undefined ? row.x + side * row.side : s;
           const z = row.x !== undefined ? s : row.z + side * row.side;
-          if (LOTS.some((lot) => Math.hypot(parkingOf(lot).x - x, parkingOf(lot).z - z) < 7)) continue;
+          if (LOTS.some((lot) => Math.hypot(streetParkingOf(lot).x - x, streetParkingOf(lot).z - z) < 7)) continue;
           palm(x, z, palmLook);
         }
       }
@@ -1267,17 +1294,29 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
   }
 
   function doorSpot(lot, outward = false) {
-    const at = lotPoint(lot, 0, -2);
+    const off = frontDoorOf(lot, -2);
+    const at = lotPoint(lot, off.x, off.z);
+    const floorY = lot?.style?.id === "man-terrace" ? TERRACE_DOOR.y : GROUND;
     const facingHome = lot.fz > 0 ? Math.PI : 0;
     return {
-      position: new Vector3(OX + at.x, OY + GROUND + FOOT_OFFSET + 0.08, OZ + at.z),
+      position: new Vector3(OX + at.x, OY + floorY + FOOT_OFFSET + 0.08, OZ + at.z),
       heading: outward ? facingHome + Math.PI : facingHome,
     };
   }
 
-  function parkingOf(lot) {
+  function streetParkingOf(lot) {
     const at = lotPoint(lot, Math.min(lot.w / 2 + 4, BLOCK_HALF - 4), -(lot.setback - 2.6));
     return { x: at.x, z: at.z, heading: Math.PI / 2 };
+  }
+
+  function parkingOf(lot) {
+    const style = lot.style ?? shownStyle(lot);
+    if (style?.id === "man-terrace") {
+      // Inside center of Cozy Mansion's drive-in garage (`terraceGarage` in cityProps.js).
+      const at = lotPoint(lot, 20.85, -3.6);
+      return { x: at.x, z: at.z, heading: lot.fz > 0 ? 0 : Math.PI };
+    }
+    return streetParkingOf(lot);
   }
 
   function yardSpot(lot) {
@@ -1461,7 +1500,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     serve(me);
     showCrowd(dt, time, me);
 
-    for (const lot of LOTS) for (const step of lot.animators) step(time, outside ? local : null);
+    for (const lot of LOTS) for (const step of lot.animators) step(time, me);
     if (room) for (const step of room.animators) step(time);
     const entered = room?.inside?.update(time, foot);
     if (entered) events.push({ type: "toast", text: `${entered.emoji} ${t(entered.nameKey)}`, time: 1.4, next: null });
@@ -1491,8 +1530,10 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     else if (!car.sunk && Math.hypot(local.x - car.x, local.z - car.z) < 3) action = "carIn";
     else {
       for (const lot of LOTS) {
-        const door = lotPoint(lot, 0, -1.4);
-        if (Math.hypot(local.x - door.x, local.z - door.z) < 2.2) {
+        const off = frontDoorOf(lot, -1.4);
+        const door = lotPoint(lot, off.x, off.z);
+        const reach = lot.style?.id === "man-terrace" ? 2.6 : 2.2;
+        if (Math.hypot(local.x - door.x, local.z - door.z) < reach) {
           action = owned.has(lot.style?.id) ? "homeEnter" : "homeTour";
           actionLot = lot;
           break;
@@ -1651,7 +1692,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
     /** A home lot's front door, parking spot, and the street in front, for a home style id. */
     lotSpots(id) {
       const lot = lotOf(homeStyle(id)?.type ?? "apartment");
-      const door = lotPoint(lot, 0, -2);
+      const door = id === "man-terrace" ? lotPoint(lot, TERRACE_DOOR.x, TERRACE_DOOR.z) : lotPoint(lot, 0, -2);
       return { door: { ...door, heading: lot.fz > 0 ? Math.PI : 0 }, parking: parkingOf(lot), street: lotPoint(lot, 0, -lot.setback - 4), fz: lot.fz };
     },
     makeKit: (parent) => createKit(scene, parent, mats),
@@ -1766,7 +1807,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
         { id: "park", nameKey: "cityMap.park", icon: "🌳", color: "#c9f0c4", x: PARK.cx, z: PARK.cz },
         ...addons.flatMap((addon) => addon.mapPlaces?.() ?? []),
       ];
-      const door = room ? lotPoint(room.lot, 0, -1.4) : null;
+      const door = room ? lotPoint(room.lot, frontDoorOf(room.lot).x, frontDoorOf(room.lot).z) : null;
       const you = driving
         ? { x: car.x, z: car.z, heading: car.heading, driving: true }
         : door
@@ -1775,7 +1816,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
       let goal = { kind: "pickup", x: markers.pickup.x, z: markers.pickup.z };
       if (job.phase === "deliver" && job.target) goal = { kind: "deliver", x: job.target.x, z: job.target.z };
       else if (addonGoal) goal = { kind: addonGoal.kind ?? "deliver", x: addonGoal.x, z: addonGoal.z };
-      else if (touring) goal = { kind: "tour", ...lotPoint(touring, 0, -1.4) };
+      else if (touring) goal = { kind: "tour", ...lotPoint(touring, frontDoorOf(touring).x, frontDoorOf(touring).z) };
       return { shapes: mapLayout, lots, places, you, car: { x: car.x, z: car.z, heading: car.heading }, goal };
     },
     /**
@@ -1784,7 +1825,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
      */
     teleportInfo() {
       const door = (lot, w) => {
-        const at = lotPoint(lot, 0, -2);
+        const at = lot.style?.id === "man-terrace" ? lotPoint(lot, 0, -22.2) : lotPoint(lot, 0, -2);
         const c = lotPoint(lot, 0, lot.d / 2);
         return { x: at.x, z: at.z, heading: lot.fz > 0 ? Math.PI : 0, area: { x: c.x, z: c.z, w, d: lot.d } };
       };
@@ -1902,6 +1943,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high" }) {
       previews.delete(homeStyle(id).type);
       save();
       refreshLots();
+      if (!driving) parkAtHome();
       for (const addon of addons) addon.moved?.(from, id);
       return "ok";
     },

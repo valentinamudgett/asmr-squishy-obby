@@ -52,7 +52,7 @@ export function createAvatarPictures() {
     const { avatar } = ensure();
     const scene = avatar.root.getScene();
     if (spec) {
-      avatar.apply({ ...defaultLook(), ...spec, clothes: defaultClothes() });
+      avatar.apply({ ...defaultLook(), ...spec, clothes: { ...defaultClothes(), ...spec.clothes } });
       avatar.update(0, POSE);
       camera.alpha = Math.PI / 2 - (spec.yaw ?? 0);
       camera.beta = Math.PI / 2.05;

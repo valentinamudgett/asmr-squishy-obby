@@ -1824,6 +1824,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       art(r, 0.8, 0.6);
     },
     bath(r) {
+      if (terraceRooms("bath", r, terraceApi)) return;
       ctx.ceil = r.h;
       const area = (r.x1 - r.x0) * (r.z1 - r.z0);
       const big = area > 14;

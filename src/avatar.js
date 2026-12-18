@@ -442,7 +442,7 @@ export function buildAvatar(scene) {
     necklace,
     hipCloth,
     held: held.root,
-    keep: [held.root, blaster.root, leftGrip, hipCloth],
+    keep: [held.root, blaster.root, leftGrip, hipCloth, ...clothes.keep],
     hipY: HIP_Y,
     beltY: BELT_Y,
     neckRadius: NECK_R,
@@ -512,8 +512,21 @@ export function buildAvatar(scene) {
     loft(midriff, sections, { from: 0.07, to: 0.155, rows: 4, grow: () => 0.0032 });
   };
 
-  const shape = (age, boy) => {
-    build = BUILDS[age] ?? BUILDS.kid;
+  const shape = (age, boy, doll = false) => {
+    const base = BUILDS[age] ?? BUILDS.kid;
+    // Roblox-style aesthetic silhouette: slightly slimmer torso, cute fuller head, smooth arms, chunky blocky legs.
+    build = doll
+      ? {
+          ...base,
+          legs: base.legs * 0.9,
+          torso: base.torso * 0.96,
+          arms: base.arms * 0.95,
+          head: base.head * 1.24,
+          limb: base.limb * 1.06,
+        }
+      : base;
+    const torsoWidth = doll ? build.width * 0.88 : build.width;
+    const torsoDepth = doll ? build.depth * 0.92 : build.depth;
     const mix = boy ? (age === "kid" ? 0.65 : 1) : age === "kid" ? 0.35 : 0;
     if (mix !== torsoMix) {
       torsoMix = mix;
@@ -525,8 +538,8 @@ export function buildAvatar(scene) {
     sitDrop = HIP_Y * build.legs - SEAT_HIP / build.scale;
     flipPivot = HIP_Y + 0.25 * build.torso;
     rig.position.y = rigLift;
-    frame.scaling.set(build.width, build.torso, build.depth);
-    const shoulderX = (SHOULDER_X[0] + (SHOULDER_X[1] - SHOULDER_X[0]) * mix) * build.width;
+    frame.scaling.set(torsoWidth, build.torso, torsoDepth);
+    const shoulderX = (SHOULDER_X[0] + (SHOULDER_X[1] - SHOULDER_X[0]) * mix) * torsoWidth;
     for (const arm of arms) {
       arm.pivot.position.set(arm.side * shoulderX, HIP_Y + TORSO_H * build.torso, 0);
       arm.pivot.scaling.set(build.limb, build.arms, build.limb);
@@ -543,21 +556,25 @@ export function buildAvatar(scene) {
     headNode.position.y = neckBase + NECK * build.torso + HEAD_CHIN * build.head;
     const neckBottom = neckBase - 0.035 * build.torso;
     const neckTop = headNode.position.y - 0.12 * build.head;
-    const neckWidth = NECK_R * 2 * build.limb;
+    const neckWidth = NECK_R * 2 * (doll ? base.limb * 0.98 : build.limb);
     neck.position.set(0, (neckBottom + neckTop) / 2, -0.004);
     neck.scaling.set(neckWidth, neckTop - neckBottom, neckWidth * 0.94);
     const pendantY = neckBase - 0.075 * build.torso;
-    necklace.fit(neckBase + 0.004 * build.torso, NECK_R * build.limb, pendantY, section(pendantY).front);
+    necklace.fit(neckBase + 0.004 * build.torso, (neckWidth / 2), pendantY, section(pendantY).front * (torsoDepth / build.depth));
     height = rig.position.y + (headNode.position.y + (HEAD_HALF + 0.05) * build.head) * build.scale;
+    const shapedSection = (y) => {
+      const at = sectionAt(sections, (y - HIP_Y) / build.torso);
+      return { halfWidth: at.w * torsoWidth, front: at.f * torsoDepth, back: at.b * torsoDepth };
+    };
     return {
       top: HIP_Y + 0.4 * build.torso,
       bottom: HIP_Y - 0.45 * build.legs,
       hip: HIP_Y,
-      wide: build.width,
-      deep: build.depth,
+      wide: torsoWidth,
+      deep: torsoDepth,
       neck: neckBase,
-      neckRadius: NECK_R * build.limb,
-      section,
+      neckRadius: neckWidth / 2,
+      section: shapedSection,
       // How square the torso's sections are.
       power: SECTION,
       /** Fits `mesh` as a band round the torso from `from` to `to` above the hip joint, `grow` out from it. */
@@ -616,8 +633,9 @@ export function buildAvatar(scene) {
       if (look.police) look = { ...look, outfit: POLICE_OUTFIT.id, costume: POLICE_CAP.id };
       const boy = look.body === "boy";
       const outfit = wearClothes(outfitFor(look.outfit, look.outfitParts), look.clothes);
-      const smoothFit = shape(look.age, boy);
-      const fit = blocky.fit(look.shape === "blocky", build, smoothFit);
+      const doll = look.shape === "doll";
+      const smoothFit = shape(look.age, boy, doll);
+      const fit = blocky.fit(look.shape === "blocky" || doll ? look.shape : "none", build, smoothFit);
       bodyFit = fit;
       const hat = costumeById(look.costume).head;
       // Boys wear a dress outfit as a shirt with matching shorts and suspenders, and a mix-and-match skirt as shorts.
@@ -637,7 +655,7 @@ export function buildAvatar(scene) {
         loft(torso, sections, { from: shirtHem, to: neckY, rows: 14, u: 1.5, v: 0.48 });
         loft(overlay, sections, { from: shirtHem, to: neckY, rows: 16, theta: 0.46 * Math.PI, columns: 28, grow: () => 0.0035 });
       }
-      const hipColor = outfit.skirt || outfit.thigh === "skin" ? "skin" : outfit.thigh;
+      const hipColor = outfit.waist && !outfit.skirt ? outfit.waist : outfit.skirt || outfit.thigh === "skin" ? (outfit.shorts ?? "skin") : outfit.thigh;
       const hipKey = `${torsoMix}|${pantsTop}|${patternKey(hipColor)}`;
       waist.setEnabled(true);
       if (hipKey !== waistKey) {
@@ -686,7 +704,9 @@ export function buildAvatar(scene) {
           arm.parts[3].isVisible = openHands;
         }
       }
-      const thigh = shorts ? outfit.skirt : outfit.thigh;
+      const hasShortBand = Boolean(outfit.shorts) && !outfit.skirt && (doll || (look.shape === "blocky" && outfit.shortDrop != null));
+      const hasSmoothShorts = Boolean(outfit.shorts) && !outfit.skirt && !doll && look.shape !== "blocky" && outfit.shortDrop != null;
+      const thigh = shorts ? outfit.skirt : doll || hasShortBand || hasSmoothShorts ? outfit.thigh : (outfit.shorts ?? outfit.thigh);
       const shoe = shoeFor(outfit);
       for (const leg of legs) {
         leg.parts[0].material = materialFor(thigh);
@@ -717,6 +737,8 @@ export function buildAvatar(scene) {
         headFree: !outfit.hood && !hat,
         bowAt: bow.position,
         bowTurn: bow.rotationQuaternion,
+        pantsTop,
+        blockyLegs: blocky.on,
         ...fit,
       });
       hood.setEnabled(Boolean(outfit.hood) && !hat);
@@ -737,7 +759,13 @@ export function buildAvatar(scene) {
         paintHipCloth(hipClothTexture.getContext(), 128, 256, outfit.hipCloth);
         hipClothTexture.update();
       }
-      blocky.dress(outfit);
+      blocky.dress(outfit, {
+        shortMat: hasShortBand ? materialFor(outfit.shorts, 2) : null,
+        shortDrop: outfit.shortDrop,
+        cuffMat: hasShortBand && outfit.shortCuff ? materialFor(outfit.shortCuff, 2) : null,
+        sockMat: outfit.crewSock && outfit.shin === "skin" ? materialFor(outfit.crewSock) : null,
+        soleMat: materialFor(shoe.sole, 1, "shoe"),
+      });
     },
     nudge(impact) {
       squash = Math.max(squash, Math.min(0.3, 0.08 + impact * 0.018));
@@ -1634,7 +1662,7 @@ export function createPreview(canvas) {
         if (!reduceMotion) avatar.root.rotation.y = Math.sin(time * 0.6) * 0.7;
         const ease = reduceMotion ? 1 : Math.min(1, dt * 6);
         camera.target.y += (avatar.height * 0.516 - camera.target.y) * ease;
-        camera.radius += (avatar.height * 1.956 - camera.radius) * ease;
+        camera.radius += (avatar.height * 2.12 - camera.radius) * ease;
         avatar.update(dt, {
           x: 0,
           y: 0,

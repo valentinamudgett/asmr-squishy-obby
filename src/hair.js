@@ -1620,6 +1620,288 @@ const STYLES = {
       beret(k, { side: -1, color: "#6b3a2a" });
     },
   },
+  bubblebraids: {
+    build(k) {
+      // Plush crown and fluffy side framing pieces (pairs with the sage sunglasses cap or worn bare).
+      const edge = hairline({ front: 0.88, temple: 1.15, side: 1.65, back: 2.3 });
+      cap(k, { edge, lift: 0.018, tone: 0.72 });
+      under(k, { top: 0.05, bottom: -0.18, gap: 2.25, r: 0.218, tone: 0.68 });
+      // Soft back/side volume so hair peeks richly under a baseball cap.
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 6; i += 1) {
+          const t = i / 5;
+          longLock(k, {
+            root: [side * (0.08 + t * 0.4), 0.15 + t * 0.4],
+            az: side * (0.98 + t * 1.45),
+            v: 1.1,
+            to: -0.22 - t * 0.08,
+            lift: 0.036,
+            width: 0.095,
+            thick: 0.022,
+            wave: 0.014,
+            waves: 1.6,
+            curl: 0.032,
+            flare: 0.045,
+            front: t < 0.35,
+            taper: 0.65,
+            light: i % 2 === 0 ? 0.18 : 0,
+          });
+        }
+        // Fluffy middle-part curtain bangs sweeping outward above/beside the eyes.
+        for (let i = 0; i < 4; i += 1) {
+          const f = i / 3;
+          const start = [side * (0.08 + f * 0.14), 0.56 + f * 0.14];
+          const mid = [side * (0.52 + f * 0.22), 0.96 + f * 0.08];
+          const top = comb(start, mid, 5, 0.038, 0.044);
+          const az0 = side * (0.72 + f * 0.18);
+          const az1 = side * (1.08 + f * 0.2);
+          const below = [
+            around(az0, 0.01 - f * 0.04, 0.048),
+            around((az0 + az1) * 0.5, -0.09 - f * 0.05, 0.054),
+            around(az1, -0.21 - f * 0.06, 0.068),
+          ];
+          k.lock([...top, ...below], {
+            width: 0.068 - f * 0.008,
+            thick: 0.018,
+            taper: 0.72,
+            root: 0.45,
+            shade: k.r(0.94, 1.08),
+            light: i === 0 ? 0.26 : 0.12,
+            steps: 26,
+            groove: 0.28,
+          });
+        }
+        // Two thick sculpted bubble-braid pigtails hanging in front of the shoulders.
+        const centers = [
+          new Vector3(side * 0.225, -0.13, 0.125),
+          new Vector3(side * 0.245, -0.255, 0.165),
+          new Vector3(side * 0.26, -0.38, 0.19),
+          new Vector3(side * 0.27, -0.505, 0.2),
+          new Vector3(side * 0.278, -0.625, 0.195),
+          new Vector3(side * 0.285, -0.74, 0.182),
+          new Vector3(side * 0.292, -0.845, 0.168),
+        ];
+        const radii = [
+          [0.092, 0.082, 0.078],
+          [0.09, 0.082, 0.076],
+          [0.086, 0.08, 0.072],
+          [0.08, 0.076, 0.068],
+          [0.074, 0.072, 0.062],
+          [0.064, 0.066, 0.056],
+          [0.052, 0.058, 0.048],
+        ];
+        // Connecting thick root gather into the first bubble.
+        const topTie = centers[0].add(new Vector3(-side * 0.02, 0.085, -0.025));
+        k.lock([scalp(side * 1.15, 1.25, 0.04), topTie, centers[0]], {
+          width: 0.11,
+          thick: 0.065,
+          taper: 0.2,
+          root: 0.9,
+          shade: 0.9,
+          steps: 14,
+          groove: 0.25,
+        });
+        band(k, topTie, new Vector3(side * 0.2, 1, 0.15), 0.042, 0.35);
+        for (let b = 0; b < centers.length; b += 1) {
+          const c = centers[b];
+          const [rx, ry, rz] = radii[b];
+          const puff = MeshBuilder.CreateSphere(`bubblePuff${side}_${b}`, { diameter: 2, segments: 14 }, k.scene);
+          puff.scaling.set(rx, ry, rz);
+          puff.position.copyFrom(c);
+          puff.rotation.z = side * (b % 2 === 0 ? -0.14 : 0.1);
+          puff.bakeCurrentTransformIntoVertices();
+          k.piece(puff, b % 2 === 0 ? 0.96 : 0.9, b % 2 === 0 ? 0.14 : 0.06);
+          // Overlapping pulled-apart strand ribbons so each bubble reads as soft sculpted hair.
+          for (let s = 0; s < 4; s += 1) {
+            const ang = (s / 4) * TAU + b * 0.7;
+            const ox = Math.cos(ang) * rx * 0.7;
+            const oz = Math.sin(ang) * rz * 0.7;
+            k.lock(
+              [
+                c.add(new Vector3(ox * 0.26, ry * 0.94, oz * 0.26)),
+                c.add(new Vector3(ox * 1.18, 0, oz * 1.18)),
+                c.add(new Vector3(ox * 0.26, -ry * 0.94, oz * 0.26)),
+              ],
+              {
+                width: rx * 0.95,
+                thick: rx * 0.34,
+                taper: 0.3,
+                root: 0.72,
+                shade: k.r(0.92, 1.06),
+                light: s === 0 ? 0.24 : 0.1,
+                steps: 12,
+                around: 6,
+                from: c,
+                groove: 0.28,
+              },
+            );
+          }
+          if (b < centers.length - 1) {
+            const mid = Vector3.Lerp(c, centers[b + 1], 0.5);
+            const dir = c.subtract(centers[b + 1]);
+            band(k, mid, dir, rx * 0.44, 0.32);
+          }
+        }
+        // Bottom hair tie + cute flared/curled wispy tip.
+        const last = centers[centers.length - 1];
+        const tipTie = last.add(new Vector3(side * 0.01, -0.06, -0.01));
+        band(k, tipTie, new Vector3(-side * 0.15, 1, 0.1), 0.028, 0.3);
+        for (let t = 0; t < 3; t += 1) {
+          const spread = (t - 1) * 0.022;
+          k.lock(
+            [
+              tipTie,
+              tipTie.add(new Vector3(side * 0.025 + spread, -0.075, 0.01)),
+              tipTie.add(new Vector3(side * 0.068 + spread * 1.4, -0.145, 0.02)),
+            ],
+            {
+              width: 0.065,
+              thick: 0.026,
+              taper: 0.92,
+              root: 0.65,
+              shade: k.r(0.95, 1.08),
+              light: t === 1 ? 0.24 : 0.1,
+              steps: 14,
+              groove: 0.25,
+            },
+          );
+        }
+      }
+    },
+  },
+  coquettecurls: {
+    build(k) {
+      // Voluminous middle-part creamy blonde hair with big bouncy ringlet curls cascading down both sides.
+      longHair(k, {
+        to: -0.78,
+        frontTo: -0.68,
+        frameTo: -0.58,
+        wave: 0.044,
+        waves: 3.4,
+        curl: 0.055,
+        flare: 0.085,
+        width: 0.135,
+        thick: 0.026,
+        crown: 11,
+        back: 11,
+        frame: 3,
+        lift: 0.044,
+        inward: 0.08,
+        taper: 0.42,
+        light: (kind, t) => (kind === "frame" ? 0.34 : kind === "crown" && t < 0.45 ? 0.24 : 0.1),
+      });
+      // Soft middle-part curtain bangs framing the cheekbones (keeps the eyes/face open).
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 4; i += 1) {
+          const f = i / 3;
+          const top = comb([side * (0.06 + f * 0.12), 0.48 + f * 0.16], [side * (0.56 + f * 0.2), 0.98 + f * 0.08], 5, 0.044, 0.052);
+          const below = [
+            around(side * (0.8 + f * 0.16), -0.01 - f * 0.04, 0.058),
+            around(side * (1.02 + f * 0.16), -0.14 - f * 0.05, 0.072),
+            around(side * (1.14 + f * 0.14), -0.3 - f * 0.06, 0.082),
+          ];
+          k.lock([...top, ...below], {
+            width: 0.078 - f * 0.008,
+            thick: 0.02,
+            taper: 0.65,
+            root: 0.5,
+            shade: k.r(0.96, 1.08),
+            light: 0.3 - f * 0.05,
+            steps: 26,
+            groove: 0.22,
+          });
+        }
+        // Big bouncy ringlet curls cascading down each side in front of the torso.
+        const ringlets = [
+          { x: 0.24, y: -0.06, z: 0.13, len: 0.52, r: 0.042, turns: 3.2, w: 0.082, light: 0.34 },
+          { x: 0.295, y: -0.04, z: 0.07, len: 0.62, r: 0.048, turns: 3.4, w: 0.088, light: 0.26 },
+          { x: 0.225, y: -0.18, z: 0.175, len: 0.5, r: 0.038, turns: 3.0, w: 0.076, light: 0.38 },
+          { x: 0.31, y: -0.16, z: 0.14, len: 0.58, r: 0.046, turns: 3.2, w: 0.084, light: 0.22 },
+          { x: 0.265, y: -0.1, z: 0.01, len: 0.66, r: 0.046, turns: 3.5, w: 0.086, light: 0.18 },
+          { x: 0.325, y: -0.28, z: 0.08, len: 0.54, r: 0.044, turns: 2.9, w: 0.08, light: 0.3 },
+          { x: 0.24, y: -0.32, z: 0.18, len: 0.48, r: 0.04, turns: 2.8, w: 0.074, light: 0.34 },
+          { x: 0.28, y: -0.36, z: 0.12, len: 0.5, r: 0.046, turns: 2.7, w: 0.082, light: 0.26 },
+        ];
+        for (const c of ringlets) {
+          curlLock(k, new Vector3(side * c.x, c.y, c.z), {
+            length: c.len,
+            radius: c.r,
+            turns: c.turns,
+            width: c.w,
+            thick: 0.024,
+            light: c.light,
+          });
+        }
+      }
+    },
+  },
+  chunkybraids: {
+    build(k) {
+      // Rich full crown and soft framing waves with two long, chunky textured braids over the shoulders.
+      const edge = hairline({ front: 0.86, temple: 1.12, side: 1.62, back: 2.3 });
+      cap(k, { edge, lift: 0.02, tone: 0.72 });
+      under(k, { top: 0.05, bottom: -0.2, gap: 2.25, r: 0.22, tone: 0.66 });
+      backPanel(k, { top: -0.02, bottom: -0.42, width: 0.38, tone: 0.68 });
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 8; i += 1) {
+          const t = i / 7;
+          longLock(k, {
+            root: [side * (0.06 + t * 0.35), 0.14 + t * 0.44],
+            az: side * (0.98 + t * 1.75),
+            v: 1.12,
+            to: -0.26 - t * 0.18,
+            lift: 0.04,
+            width: 0.105,
+            thick: 0.022,
+            wave: 0.016,
+            waves: 1.8,
+            curl: 0.02,
+            flare: 0.042,
+            front: t < 0.28,
+            taper: 0.62,
+            light: i % 3 === 0 ? 0.16 : 0,
+          });
+        }
+        // Soft lush curtain/side-swept bangs framing the face.
+        for (let i = 0; i < 4; i += 1) {
+          const f = i / 3;
+          const top = comb([side * (0.05 + f * 0.14), 0.5 + f * 0.16], [side * (0.54 + f * 0.22), 0.96 + f * 0.08], 5, 0.042, 0.048);
+          const below = [
+            around(side * (0.76 + f * 0.16), 0.0 - f * 0.04, 0.052),
+            around(side * (0.98 + f * 0.18), -0.12 - f * 0.05, 0.06),
+            around(side * (1.1 + f * 0.18), -0.26 - f * 0.06, 0.066),
+          ];
+          k.lock([...top, ...below], {
+            width: 0.072 - f * 0.008,
+            thick: 0.018,
+            taper: 0.72,
+            root: 0.45,
+            shade: k.r(0.92, 1.06),
+            light: i === 0 ? 0.22 : 0.08,
+            steps: 26,
+            groove: 0.28,
+          });
+        }
+        // Two long, chunky, textured three-strand braids hanging down over the front of the shoulders.
+        const path = [
+          scalp(side * 1.2, 1.18, 0.055),
+          new Vector3(side * 0.225, -0.08, 0.135),
+          new Vector3(side * 0.24, -0.28, 0.185),
+          new Vector3(side * 0.245, -0.5, 0.205),
+          new Vector3(side * 0.24, -0.72, 0.205),
+          new Vector3(side * 0.26, -0.92, 0.185),
+        ];
+        braid(k, path, { width: 0.15, pitch: 0.09, taper: 0.24, shade: 1.02, light: 0.22, tuft: true });
+        // Second slightly softer inner braid weave for extra plush fullness.
+        braid(
+          k,
+          path.map((p) => p.add(new Vector3(0, 0, -0.022))),
+          { width: 0.125, pitch: 0.09, taper: 0.26, shade: 0.86, light: 0.08, tuft: false },
+        );
+        band(k, path[path.length - 1].add(new Vector3(-side * 0.004, 0.014, 0.004)), new Vector3(-side * 0.1, 1, 0.1), 0.042, 0.28);
+      }
+    },
+  },
 };
 
 /** Whether `id` is a hair style the avatar can wear. */

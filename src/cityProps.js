@@ -16,6 +16,54 @@ import { treeMesh } from "./cityTrees.js";
 export function createMaterials(scene) {
   const cache = new Map();
   const windows = new Map();
+  const textures = new Map();
+  const rng = (seed) => {
+    let s = seed >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  };
+  const hexRgb = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const cachedTex = (id, size, paint, { glow = 0, spec = 0.05, alpha = 1, emissiveScale = 0 } = {}) => {
+    let material = textures.get(id);
+    if (material) return material;
+    const texture = new DynamicTexture(`city-tex-${id}`, { width: size, height: size }, scene, true);
+    paint(texture.getContext(), size);
+    texture.update();
+    texture.wrapU = Texture.WRAP_ADDRESSMODE;
+    texture.wrapV = Texture.WRAP_ADDRESSMODE;
+    material = new StandardMaterial(`city-tmat-${id}`, scene);
+    material.diffuseTexture = texture;
+    if (emissiveScale > 0) {
+      material.emissiveTexture = texture;
+      material.emissiveColor = new Color3(emissiveScale, emissiveScale, emissiveScale);
+    } else if (glow > 0) {
+      material.emissiveColor = new Color3(glow, glow, glow);
+    }
+    material.specularColor = new Color3(spec, spec, spec);
+    material.fogEnabled = false;
+    if (alpha < 1) {
+      material.alpha = alpha;
+      material.backFaceCulling = false;
+    }
+    textures.set(id, material);
+    return material;
+  };
+  const wrapDot = (ctx, size, x, y, r, color) => {
+    ctx.fillStyle = color;
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        if (x + ox + r < 0 || x + ox - r > size || y + oy + r < 0 || y + oy - r > size) continue;
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  };
   return {
     get(hex, glow = 0, alpha = 1) {
       const key = `${hex}|${glow}|${alpha}`;
@@ -33,6 +81,94 @@ export function createMaterials(scene) {
         cache.set(key, material);
       }
       return material;
+    },
+    /** Tileable mottled rough stone / concrete texture so facades look natural, not flat plastic. */
+    stone(id, baseHex, { grain = 0.09, blotch = 0.08, speck = 0.07, streaks = 0.04, seed = 101, spec = 0.05 } = {}) {
+      return cachedTex(`stone-${id}`, 256, (ctx, size) => {
+        const [r, g, b] = hexRgb(baseHex);
+        const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+        const rand = rng(seed);
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(0, 0, size, size);
+        // Large soft mottled concrete patches.
+        for (let i = 0; i < 95; i += 1) {
+          const d = (rand() - 0.5) * 255 * blotch * 2;
+          wrapDot(ctx, size, rand() * size, rand() * size, 12 + rand() * 34, `rgba(${clamp(r + d)},${clamp(g + d * 0.96)},${clamp(b + d * 0.9)},0.16)`);
+        }
+        // Medium mineral variation.
+        for (let i = 0; i < 240; i += 1) {
+          const d = (rand() - 0.5) * 255 * grain * 2;
+          wrapDot(ctx, size, rand() * size, rand() * size, 3 + rand() * 11, `rgba(${clamp(r + d)},${clamp(g + d)},${clamp(b + d * 0.94)},0.18)`);
+        }
+        // Subtle travertine/cast-concrete directional streaks.
+        for (let i = 0; i < 48; i += 1) {
+          const d = (rand() - 0.5) * 255 * streaks * 2;
+          const horiz = rand() > 0.35;
+          const x = rand() * size;
+          const y = rand() * size;
+          const w = horiz ? 24 + rand() * 70 : 1 + rand() * 3;
+          const h = horiz ? 1 + rand() * 3 : 20 + rand() * 60;
+          ctx.fillStyle = `rgba(${clamp(r + d)},${clamp(g + d)},${clamp(b + d)},0.14)`;
+          ctx.fillRect(x, y, w, h);
+          if (x + w > size) ctx.fillRect(x - size, y, w, h);
+          if (y + h > size) ctx.fillRect(x, y - size, w, h);
+        }
+        // Fine mineral specks.
+        for (let i = 0; i < 1400; i += 1) {
+          const d = (rand() - 0.5) * 255 * speck * 2.2;
+          ctx.fillStyle = `rgba(${clamp(r + d)},${clamp(g + d)},${clamp(b + d)},0.28)`;
+          ctx.fillRect(rand() * size, rand() * size, 1 + (rand() > 0.7 ? 1 : 0), 1 + (rand() > 0.7 ? 1 : 0));
+        }
+      }, { spec });
+    },
+    /** Warm mottled amber/gold backlit marble interior seen through tall glass windows. */
+    amberGlow(id = "terrace-amber", { seed = 307, emissive = 0.52 } = {}) {
+      return cachedTex(`amber-${id}`, 256, (ctx, size) => {
+        const rand = rng(seed);
+        const grad = ctx.createLinearGradient(0, 0, 0, size);
+        grad.addColorStop(0, "#7c522c");
+        grad.addColorStop(0.45, "#a9723d");
+        grad.addColorStop(1, "#6b4524");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, size, size);
+        for (let i = 0; i < 110; i += 1) {
+          const warm = rand() > 0.4;
+          wrapDot(
+            ctx,
+            size,
+            rand() * size,
+            rand() * size,
+            8 + rand() * 28,
+            warm ? "rgba(232,178,108,0.18)" : "rgba(68,42,20,0.2)",
+          );
+        }
+        // Delicate sparkling gold flecks / chandelier shimmer.
+        for (let i = 0; i < 420; i += 1) {
+          const bright = rand() > 0.72;
+          ctx.fillStyle = bright ? "rgba(255,232,178,0.65)" : "rgba(240,196,128,0.3)";
+          const s = bright ? 2 : 1 + (rand() > 0.6 ? 1 : 0);
+          ctx.fillRect(rand() * size, rand() * size, s, s);
+        }
+      }, { emissiveScale: emissive, spec: 0.08 });
+    },
+    /** Dark textured moss/grass turf for foreground lawn paver bands. */
+    turf(id = "terrace-turf", baseHex = "#2e462b", { seed = 509 } = {}) {
+      return cachedTex(`turf-${id}`, 256, (ctx, size) => {
+        const [r, g, b] = hexRgb(baseHex);
+        const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+        const rand = rng(seed);
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(0, 0, size, size);
+        for (let i = 0; i < 140; i += 1) {
+          const d = (rand() - 0.5) * 34;
+          wrapDot(ctx, size, rand() * size, rand() * size, 5 + rand() * 16, `rgba(${clamp(r + d * 0.7)},${clamp(g + d)},${clamp(b + d * 0.6)},0.22)`);
+        }
+        for (let i = 0; i < 2200; i += 1) {
+          const d = (rand() - 0.48) * 48;
+          ctx.fillStyle = `rgba(${clamp(r + d * 0.65)},${clamp(g + d)},${clamp(b + d * 0.55)},0.34)`;
+          ctx.fillRect(rand() * size, rand() * size, 1.5, 2 + rand() * 2);
+        }
+      }, { spec: 0.02 });
     },
     /** A wall with one window in each tile. Boxes repeat it with their face UVs. */
     windows(id, wall, trim, glass) {
@@ -117,6 +253,22 @@ export function createKit(scene, parent, mats) {
       ];
       const mesh = MeshBuilder.CreateBox("city-wall", { width: w, height: h, depth: d, faceUV, wrap: true }, scene);
       return add(mesh, x, y, z, null, { material });
+    },
+    /** A box whose UVs repeat cleanly in world meters so stone/turf textures never stretch. */
+    texBox(w, h, d, x, y, z, material, tile = 3.2, o = {}) {
+      const uW = Math.max(0.15, w / tile);
+      const uH = Math.max(0.15, h / tile);
+      const uD = Math.max(0.15, d / tile);
+      const faceUV = [
+        new Vector4(0, 0, uW, uH),
+        new Vector4(0, 0, uW, uH),
+        new Vector4(0, 0, uD, uH),
+        new Vector4(0, 0, uD, uH),
+        new Vector4(0, 0, uW, uD),
+        new Vector4(0, 0, uW, uD),
+      ];
+      const mesh = MeshBuilder.CreateBox("city-tbox", { width: w, height: h, depth: d, faceUV, wrap: true }, scene);
+      return add(mesh, x, y, z, null, { ...o, material });
     },
     /** A leafy tree. `crown` leans its leaves toward a color. Sizes match the old blob trees. */
     tree(x, z, size = 1, crown = null) {
@@ -510,174 +662,447 @@ export const OUTSIDE = {
     k.box(1.4, 0.12, 6, L.w / 2 + 1.5, L.h * 0.55, L.d * 0.5, "#c9a27a", { ry: Math.PI / 2 });
   },
   /**
-   * Terrace mansion front, like the photo: a wide stone stair between stepped planter terraces, three
-   * lit cube fountains, a tall round glass entry, flat concrete roofs, and an empty carport. No pool, no car.
+   * Terrace mansion front, matched closely to the attached photo: textured grey stone/concrete,
+   * a projecting 10-sided (octagonal-look) glass tower with thick stone ribs, black mullions,
+   * a thick dark-charcoal crown, warm mottled amber interior & double ring chandelier, two tall
+   * flanking stone piers, a left recessed dark entry porch with upper-left amber window, wide
+   * stepped stone stairs with 3 cube fountains & tiny step lights, tiered lush bush planters,
+   * two curved palms, foreground moss paver bands, and a modern angled-pillar carport with an
+   * open upper concrete frame (no pool in front, no fake car).
    */
-  terraceFront(k, a, L) {
-    const stone = "#a59e93";
-    const cap = "#bdb6ab";
-    const riser = "#7f786e";
-    const hedge = "#264f2c";
-    const leaves = ["#2f6f3a", "#3d7f44", "#28603a", "#4a8c4c"];
-    const grass = "#1f3f26";
-    const frame = "#1c1e22";
-    const slab = "#e9e5de";
-    const glass = "#c5dbe6";
-    const warm = "#ffd9a0";
-    /** A wall of glass on the front face with a warm room glowing behind it. */
-    const glassWall = (x0, x1, y0, y1, glow = 0.4) => {
-      const w = x1 - x0;
-      const h = y1 - y0;
-      const x = (x0 + x1) / 2;
-      const y = (y0 + y1) / 2;
-      k.box(w, h, 0.04, x, y, -0.1, "#d79a58", { glow });
-      k.box(w, h, 0.03, x, y, -0.2, glass, { alpha: 0.2, glow: 0.05 });
-      const panes = Math.max(1, Math.round(w / 2.4));
-      for (let i = 0; i <= panes; i += 1) k.box(0.09, h, 0.1, x0 + (w * i) / panes, y, -0.2, frame);
-      k.box(w, 0.1, 0.12, x, y0 + 0.05, -0.2, frame);
-      k.box(w, 0.1, 0.12, x, y1 - 0.05, -0.2, frame);
-    };
-    const leafy = (x, z, y, s = 1) => {
-      k.ball(1.3 * s, x, y + 0.45 * s, z, leaves[0], { seg: 7, sy: 0.7 });
-      k.ball(0.95 * s, x + 0.45 * s, y + 0.75 * s, z - 0.2 * s, leaves[1], { seg: 6, sy: 0.75 });
-      k.ball(0.8 * s, x - 0.4 * s, y + 0.7 * s, z + 0.25 * s, leaves[3], { seg: 6, sy: 0.75 });
+  terraceFront(k, a, L, s, hooks) {
+    const mats = k.mats;
+    const mStone = mats.stone("t-stone", "#a59f97", { blotch: 0.1, grain: 0.1, speck: 0.08, streaks: 0.05, seed: 101 });
+    const mStoneL = mats.stone("t-stone-l", "#b6b0a8", { blotch: 0.08, grain: 0.09, speck: 0.06, streaks: 0.04, seed: 202 });
+    const mStoneD = mats.stone("t-stone-d", "#868079", { blotch: 0.11, grain: 0.11, speck: 0.09, streaks: 0.05, seed: 303 });
+    const mFount = mats.stone("t-fount", "#69645d", { blotch: 0.12, grain: 0.12, speck: 0.1, seed: 404 });
+    const mPave = mats.stone("t-pave", "#9e9890", { blotch: 0.07, grain: 0.08, speck: 0.07, streaks: 0.03, seed: 505 });
+    const mCrown = mats.stone("t-crown", "#4a433d", { blotch: 0.05, grain: 0.06, speck: 0.04, seed: 606, spec: 0.1 });
+    const mAmber = mats.amberGlow("t-amber", { seed: 707, emissive: 0.58 });
+    const mTurf = mats.turf("t-turf", "#2f472d", { seed: 808 });
+
+    const metal = "#211f1d";
+    const carportCol = "#2f2b28";
+    const carportTrim = "#1b1917";
+    const glass = "#483b2e";
+    const railGlass = "#222629";
+    const warm = "#ffe4b5";
+    const mLeaves = [
+      mats.stone("t-leaf-0", "#22361f", { blotch: 0.14, grain: 0.14, speck: 0.1, seed: 901, spec: 0.01 }),
+      mats.stone("t-leaf-1", "#2b4326", { blotch: 0.14, grain: 0.14, speck: 0.1, seed: 902, spec: 0.01 }),
+      mats.stone("t-leaf-2", "#35502e", { blotch: 0.14, grain: 0.14, speck: 0.1, seed: 903, spec: 0.01 }),
+      mats.stone("t-leaf-3", "#263c22", { blotch: 0.14, grain: 0.14, speck: 0.1, seed: 904, spec: 0.01 }),
+    ];
+    const soil = "#1b2b18";
+
+    const st = (w, h, d, x, y, z, mat = mStone, tile = 3.4, o) => k.texBox(w, h, d, x, y, z, mat, tile, o);
+    const hash = (v) => Math.abs(Math.sin(v * 12.9898 + 4.1414) * 43758.5453) % 1;
+
+    /** Lush rounded layered tropical bush cluster with matte textured foliage (no plastic shine). */
+    const bush = (x, z, y, sc = 1, seed = 0) => {
+      const h0 = hash(x * 3.1 + z * 5.7 + seed);
+      const h1 = hash(x * 7.3 - z * 2.9 + seed);
+      const h2 = hash(x * 1.9 + z * 8.3 + seed);
+      const c0 = mLeaves[Math.floor(h0 * mLeaves.length)];
+      const c1 = mLeaves[Math.floor(h1 * mLeaves.length)];
+      const c2 = mLeaves[Math.floor(h2 * mLeaves.length)];
+      k.ball(1.65 * sc, x, y + 0.36 * sc, z, null, { seg: 6, sx: 1.2, sy: 0.5, sz: 1.1, material: c0 });
+      k.ball(1.25 * sc, x + 0.52 * sc, y + 0.52 * sc, z - 0.2 * sc, null, { seg: 6, sy: 0.58, material: c1 });
+      k.ball(1.2 * sc, x - 0.48 * sc, y + 0.48 * sc, z + 0.24 * sc, null, { seg: 6, sy: 0.56, material: c2 });
+      k.ball(0.95 * sc, x + (h0 - 0.5) * 0.45 * sc, y + 0.7 * sc, z + (h1 - 0.5) * 0.4 * sc, null, { seg: 5, sy: 0.52, material: mLeaves[2] });
     };
 
-    // The tall round glass entry round the front door, open on the street side so you walk straight in.
-    const cz = -1.6;
-    const R = 2.6;
-    const TH = 9.2;
-    const n = 24;
-    const drawn = (i) => {
-      const c = Math.cos(((i + 0.5) / n) * Math.PI * 2);
-      return c >= -0.6 && c <= 0.62;
-    };
-    for (let i = 0; i < n; i += 1) {
-      if (!drawn(i)) continue;
-      const ang = ((i + 0.5) / n) * Math.PI * 2;
-      const pane = 2 * R * Math.sin(Math.PI / n) + 0.02;
-      k.box(pane, TH, 0.04, Math.sin(ang) * R, TH / 2, cz + Math.cos(ang) * R, glass, { alpha: 0.22, glow: 0.1, ry: ang });
+    // -------------------------------------------------------------------------
+    // 1. CENTER: TALL 10-SIDED (OCTAGONAL-LOOK) GLASS ENTRY TOWER + CROWN
+    // -------------------------------------------------------------------------
+    const cz = -0.25;
+    const R = 4.85;
+    const sides = 10;
+    const step = (Math.PI * 2) / sides;
+    const apothem = (r) => r * Math.cos(Math.PI / sides);
+    const facetW = (r) => 2 * r * Math.sin(Math.PI / sides);
+    const plinthH = 2.15;
+    const towerTop = 11.35;
+    const glassH = towerTop - plinthH;
+    const glassMidY = (plinthH + towerTop) / 2;
+
+    // Raised octagonal/decagonal stone base plinth + crisp coping lip.
+    const plinthR = R + 1.05;
+    const plinthTop = plinthH + 0.14;
+    k.cyl(plinthR * 2, plinthR * 2, plinthH, 0, plinthH / 2, cz, null, { tess: sides, material: mStone });
+    k.cyl((plinthR + 0.12) * 2, (plinthR + 0.12) * 2, 0.14, 0, plinthH + 0.07, cz, null, { tess: sides, material: mStoneL });
+    // Solid colliders for the raised plinth and tower core behind the glass.
+    hooks?.solid?.(plinthR * 1.85, plinthTop, plinthR * 1.12, 0, plinthTop / 2, cz - plinthR * 0.45, { car: true, camera: false });
+    hooks?.solid?.(R * 1.85, plinthH + 2.2, 4.8, 0, (plinthH + 2.2) / 2, -2.4, { car: true, camera: false });
+
+    // Inner warm amber backlit marble wall behind the chandelier (set back so full rings read clearly).
+    const rIn = 1.9;
+    const aIn = apothem(rIn);
+    const wIn = facetW(rIn) + 0.08;
+    for (const f of [-2, -1, 0, 1, 2]) {
+      const ang = Math.PI + f * step;
+      k.texBox(wIn, glassH, 0.08, Math.sin(ang) * aIn, glassMidY, cz + Math.cos(ang) * aIn, mAmber, 4.2, { ry: ang });
     }
-    for (let i = 0; i < n; i += 1) {
-      if (!drawn(i) && !drawn((i + n - 1) % n)) continue;
-      const ang = (i / n) * Math.PI * 2;
-      k.box(0.08, TH, 0.1, Math.sin(ang) * R, TH / 2, cz + Math.cos(ang) * R, frame, { ry: ang });
-    }
-    k.ring(2 * R, 0.12, 0, 4.6, cz, frame);
-    k.cyl(2 * R + 0.6, 2 * R + 0.6, 0.4, 0, TH + 0.2, cz, frame, { tess: 32 });
-    k.cyl(2 * R + 0.5, 2 * R + 0.5, 0.1, 0, 0.05, cz, cap, { tess: 32 });
-    for (let i = 0; i < 6; i += 1) {
-      const ang = (i / 6) * Math.PI * 2 + 0.3;
-      k.cyl(0.18, 0.18, 0.02, Math.sin(ang) * 1.9, TH - 0.01, cz + Math.cos(ang) * 1.9, warm, { glow: 1, tess: 10 });
-    }
-    // Warm wood behind the glass, beside and above the door porch.
-    for (const side of [-1, 1]) k.box(R - 1.4, TH, 0.04, side * (1.4 + (R - 1.4) / 2), TH / 2, -0.03, "#b4875c", { glow: 0.2 });
-    k.box(2.8, TH - 3.7, 0.04, 0, 3.7 + (TH - 3.7) / 2, -0.03, "#b4875c", { glow: 0.2 });
-    // Two hanging ring lights, one above the other.
-    for (const [d, y] of [[2.0, 6.9], [1.4, 5.7]]) {
-      k.ring(d, 0.09, 0, y, cz, "#2a2c31");
-      k.ring(d - 0.05, 0.04, 0, y - 0.06, cz, warm, { glow: 0.9 });
-      for (let i = 0; i < 3; i += 1) {
-        const ang = (i / 3) * Math.PI * 2 + (d > 1.8 ? 0 : 1);
-        k.box(0.02, TH - y, 0.02, Math.sin(ang) * (d / 2), (TH + y) / 2, cz + Math.cos(ang) * (d / 2), "#2a2c31");
+    k.texBox(9.4, glassH, 0.1, 0, glassMidY, 0.02, mAmber, 4.5);
+    // Warm ceiling glow disc inside the tower crown.
+    k.cyl((R - 0.15) * 2, (R - 0.15) * 2, 0.12, 0, towerTop - 0.06, cz, "#5c3f24", { tess: sides, glow: 0.35 });
+
+    // Double hanging dark-bronze circular ring chandeliers with warm glowing undersides & shimmer strands.
+    const chanZ = -3.0;
+    for (const [d, thick, y] of [[2.35, 0.22, 10.05], [3.1, 0.25, 8.15]]) {
+      k.ring(d, thick, 0, y, chanZ, "#1c1612");
+      k.ring(d - 0.06, 0.065, 0, y - thick * 0.48, chanZ, warm, { glow: 1.0 });
+      for (let i = 0; i < 4; i += 1) {
+        const ang = (i / 4) * Math.PI * 2 + (d > 2.8 ? Math.PI / 4 : 0);
+        k.box(0.035, towerTop - y, 0.035, Math.sin(ang) * (d / 2), (towerTop + y) / 2, chanZ + Math.cos(ang) * (d / 2), "#181310");
       }
     }
-    // A smooth front instead of rows of little windows: big warm glass downstairs and up, a strip on top.
-    for (const side of [-1, 1]) {
-      k.box(L.w / 2 - 2.9, L.h, 0.1, side * (2.9 + (L.w / 2 - 2.9) / 2), L.h / 2, -0.03, slab);
-      k.box(8.1, L.h * 0.7, 0.1, side * (L.w / 2 + 4), L.h * 0.35, L.d * 0.05 - 0.05, stone);
-      k.box(6, 2.6, 0.04, side * (L.w / 2 + 4), L.h * 0.42, L.d * 0.05 - 0.12, "#d79a58", { glow: 0.35 });
-      k.box(6.1, 2.7, 0.06, side * (L.w / 2 + 4), L.h * 0.42, L.d * 0.05 - 0.15, glass, { alpha: 0.2 });
+    // Delicate central sparkling crystal/gold hanging strands.
+    for (let i = 0; i < 7; i += 1) {
+      const ang = (i / 7) * Math.PI * 2;
+      const rad = i === 0 ? 0 : 0.36 + (i % 2) * 0.24;
+      const len = 3.4 + hash(i * 9.1) * 2.4;
+      k.box(0.045, len, 0.045, Math.sin(ang) * rad, towerTop - len / 2 - 0.15, chanZ + Math.cos(ang) * rad, "#ffe0a8", { glow: 0.9, alpha: 0.82 });
     }
-    k.box(5.8, L.h - TH - 0.4, 0.1, 0, (L.h + TH + 0.4) / 2, -0.03, slab);
-    // Smooth sides too, with long warm windows.
-    const wingH = L.h * 0.7;
-    for (const side of [-1, 1]) {
-      const wx = side * (L.w / 2 + 4);
-      k.box(0.1, L.h, L.d, side * (L.w / 2 + 0.03), L.h / 2, L.d / 2, slab);
-      k.box(0.1, wingH, L.d * 0.8, side * (L.w / 2 + 8.03), wingH / 2, L.d * 0.45, slab);
-      k.box(8.1, wingH, 0.1, wx, wingH / 2, L.d * 0.85 + 0.03, slab);
-      for (const [x, y, len, h] of [[side * (L.w / 2 + 8.1), 4.4, 10, 2.6], [side * (L.w / 2 + 0.1), 10.3, 14, 1.6]]) {
-        k.box(0.04, h, len, x, y, L.d / 2, "#d79a58", { glow: 0.35 });
-        k.box(0.03, h + 0.1, len + 0.1, x + side * 0.05, y, L.d / 2, glass, { alpha: 0.2 });
+    // Two subtle smaller side ring chandeliers visible through flanking facets (like the photo).
+    for (const sx of [-2.45, 2.45]) {
+      k.ring(1.25, 0.09, sx, 9.55, -1.65, "#2b241e");
+      k.ring(1.2, 0.04, sx, 9.48, -1.65, warm, { glow: 0.9 });
+      k.box(0.025, towerTop - 9.55, 0.025, sx, (towerTop + 9.55) / 2, -1.65, "#1f1a16");
+    }
+
+    // Outer 5 front glass facets with center thin black vertical mullion & horizontal mullions.
+    // On the center facet (f === 0), the lower section hosts the grand double front entry doors.
+    const aGlass = apothem(R);
+    const wGlass = facetW(R);
+    const doorZ = cz - aGlass;
+    const doorH = 3.8;
+    const doorTopY = plinthTop + doorH;
+    for (const f of [-2, -1, 0, 1, 2]) {
+      const ang = Math.PI + f * step;
+      const fx = Math.sin(ang) * aGlass;
+      const fz = cz + Math.cos(ang) * aGlass;
+      if (f === 0) {
+        const upH = towerTop - doorTopY;
+        const upMidY = (doorTopY + towerTop) / 2;
+        k.box(wGlass - 0.12, upH, 0.06, fx, upMidY, fz, glass, { alpha: 0.28, ry: ang });
+        k.box(0.11, upH, 0.16, fx, upMidY, fz, metal, { ry: ang });
+        for (const my of [doorTopY + 0.06, 6.85, towerTop - 0.1]) {
+          k.box(wGlass, 0.12, 0.16, fx, my, fz, metal, { ry: ang });
+        }
+      } else {
+        k.box(wGlass - 0.12, glassH, 0.06, fx, glassMidY, fz, glass, { alpha: 0.28, ry: ang });
+        // Center vertical black mullion.
+        k.box(0.11, glassH, 0.16, fx, glassMidY, fz, metal, { ry: ang });
+        // Horizontal black mullions (bottom, mid, top).
+        for (const my of [plinthH + 0.12, 6.85, towerTop - 0.1]) {
+          k.box(wGlass, 0.12, 0.16, fx, my, fz, metal, { ry: ang });
+        }
       }
     }
-    glassWall(-16.6, -4.6, 0.1, 3.8);
-    glassWall(-16.6, -4.6, 4.0, 7.1);
-    glassWall(4.6, 16.6, 4.9, 8.2, 0.35);
-    glassWall(-16.4, -4.6, 9.4, 11.2, 0.25);
-    glassWall(4.6, 16.4, 9.4, 11.2, 0.25);
-    k.box(12, 3.7, 0.06, 10.6, 2.0, -0.1, "#4a4540");
-    k.box(4.6, 0.3, 0.08, 10.6, 2.6, -0.15, "#fff1d0", { glow: 0.8 });
-    k.box(12.4, 0.35, 1.4, 10.6, 8.45, -0.7, slab);
-    // Stone walls either side of the glass, and the flat concrete roofs.
-    for (const side of [-1, 1]) k.box(1.4, L.h, 1.0, side * (R + 1.0), L.h / 2, -0.5, stone);
-    k.box(L.w + 1.2, 0.5, 2.2, 0, L.h + 0.2, -0.8, slab);
-    k.box(13, 0.45, 4.5, -10.6, 7.4, -2.0, slab);
-    k.box(13, 0.08, 0.08, -10.6, 7.15, -4.2, frame);
-    for (let x = -16; x <= -5.5; x += 2.1) k.cyl(0.16, 0.16, 0.02, x, 7.17, -2.4, warm, { glow: 1, tess: 10 });
+    // Grand dark-walnut double front entry doors centered in the front glass facet (`x = 0`).
+    const doorW = 2.65;
+    const doorY = plinthTop + doorH / 2;
+    k.box(doorW + 0.18, doorH + 0.14, 0.34, 0, doorY, doorZ - 0.02, "#191715");
+    k.box(doorW - 0.14, doorH - 0.12, 0.24, 0, doorY, doorZ - 0.14, "#4b3324");
+    // Center seam dividing the two door leaves.
+    k.box(0.05, doorH - 0.12, 0.28, 0, doorY, doorZ - 0.16, "#1f150f");
+    // Long vertical brushed-brass pull handles.
+    const handleY = plinthTop + 1.72;
+    const handleH = 1.42;
+    for (const side of [-1, 1]) {
+      const hx = side * 0.24;
+      k.box(0.06, handleH, 0.06, hx, handleY, doorZ - 0.38, "#c29b61", { glow: 0.2 });
+      for (const dy of [-handleH * 0.36, handleH * 0.36]) {
+        k.box(0.05, 0.05, 0.16, hx, handleY + dy, doorZ - 0.30, "#9e7c52");
+      }
+    }
+    // Thin dark-charcoal canopy eyebrow above the front doors + warm recessed downlights.
+    k.box(doorW + 0.65, 0.2, 1.05, 0, doorTopY + 0.12, doorZ - 0.52, metal);
+    for (const lx of [-0.72, 0.72]) {
+      k.cyl(0.2, 0.2, 0.03, lx, doorTopY + 0.01, doorZ - 0.62, warm, { glow: 1.0, tess: 10 });
+    }
+    // Thin dark doormat on the plinth porch right outside the double doors.
+    k.box(2.0, 0.025, 0.78, 0, plinthTop + 0.015, doorZ - 0.68, "#332c26");
+    // Thick vertical textured grey stone ribs at the 6 front vertices.
+    for (let v = -3; v <= 2; v += 1) {
+      const ang = Math.PI + (v + 0.5) * step;
+      const vx = Math.sin(ang) * R;
+      const vz = cz + Math.cos(ang) * R;
+      st(0.46, glassH + 0.08, 0.54, vx, glassMidY, vz, mStoneL, 2.8, { ry: ang });
+    }
+    // Thick dark brown-charcoal overhanging octagonal/decagonal roof crown.
+    const crownH = 1.45;
+    k.cyl((R + 0.58) * 2, (R + 0.52) * 2, crownH, 0, towerTop + crownH / 2 - 0.04, cz, null, { tess: sides, material: mCrown });
+    k.cyl((R + 0.44) * 2, (R + 0.44) * 2, 0.16, 0, towerTop + 0.02, cz, metal, { tess: sides });
 
-    // The carport on the right: a flat roof on two thin posts, a concrete pad, and a driveway. No car.
-    // It stops at the garage's left wall (terraceGarage, x 16.2).
-    k.box(8.85, 0.4, 8.6, 11.775, 4.5, -4.2, slab);
-    k.box(8.85, 0.1, 0.1, 11.775, 4.27, -8.45, frame);
-    for (const x of [7.8, 15.9]) k.box(0.25, 4.3, 0.25, x, 2.15, -8.1, frame);
-    for (const x of [10.2, 14.4]) for (const z of [-6, -2.4]) k.cyl(0.2, 0.2, 0.02, x, 4.29, z, warm, { glow: 1, tess: 10 });
-    k.box(8.85, 0.04, 8.6, 11.775, 0.095, -4.2, "#b9b3a8");
-    k.box(9, 0.035, 15.4, 12.6, 0.09, -16.2, "#c3bdb2");
-    for (let z = -22.5; z < -9; z += 2.5) k.box(9, 0.04, 0.05, 12.6, 0.095, z, "#a9a398");
+    // Low dark-tinted glass railing wrapping continuously around the front of the plinth.
+    const rRail = plinthR - 0.14;
+    const aRail = apothem(rRail);
+    const wRail = facetW(rRail);
+    const railH = 0.96;
+    const railBase = plinthH + 0.14;
+    for (const f of [-2, -1, 1, 2]) {
+      const ang = Math.PI + f * step;
+      const rx = Math.sin(ang) * aRail;
+      const rz = cz + Math.cos(ang) * aRail;
+      k.box(wRail - 0.04, railH, 0.05, rx, railBase + railH / 2, rz, railGlass, { alpha: 0.44, ry: ang });
+      k.box(wRail + 0.02, 0.07, 0.1, rx, railBase + railH + 0.02, rz, metal, { ry: ang });
+      k.box(wRail + 0.02, 0.06, 0.09, rx, railBase + 0.03, rz, metal, { ry: ang });
+      k.box(0.06, railH, 0.08, rx, railBase + railH / 2, rz, metal, { ry: ang });
+    }
+    for (let v = -3; v <= 2; v += 1) {
+      const ang = Math.PI + (v + 0.5) * step;
+      k.box(0.08, railH + 0.04, 0.08, Math.sin(ang) * rRail, railBase + railH / 2, cz + Math.cos(ang) * rRail, metal, { ry: ang });
+    }
 
-    // Stone planter terraces stepping up toward the house on both sides of the stair.
-    const tiers = [[-19.4, -14.6, 0.4], [-14.6, -9.8, 0.8], [-9.8, -4.4, 1.2]];
-    const bed = (x0, x1, z0, z1, h) => {
+    // Two tall solid grey stone rectangular wall piers tightly flanking the glass tower.
+    for (const side of [-1, 1]) {
+      st(2.15, 12.65, 2.8, side * 5.65, 6.325, -0.95, mStone, 3.6);
+      // Thin dark vertical shadow reveal right beside the glass drum.
+      k.box(0.08, 12.65, 0.22, side * 4.56, 6.325, -2.28, metal);
+      // Thin crisp stone coping cap on top of each pier.
+      st(2.26, 0.16, 2.92, side * 5.65, 12.73, -0.95, mStoneL, 3.2);
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. LEFT BAY: LOWER & UPPER WARM AMBER WINDOWS + STONE FRAME + ROOF SLAB
+    // -------------------------------------------------------------------------
+    const landY = plinthTop;
+    // Left facade stone wall backing (`x: -16.8..-6.7`).
+    st(10.1, 10.2, 0.6, -11.75, 5.1, -0.1, mStone, 3.6);
+    // Mid-level horizontal stone band dividing lower and upper windows.
+    st(10.2, 0.85, 1.8, -11.75, 6.42, -0.85, mStoneL, 3.4);
+    // Stone trim frame left of the lower window (`x: -16.8..-14.8`) and solid base plinth.
+    st(2.0, 5.95, 1.3, -15.8, 2.975, -0.6, mStone, 3.2);
+    st(8.0, 2.1, 1.1, -10.8, 1.05, -0.5, mStone, 3.2);
+    // Ground-storey warm amber glass window matching the upper window.
+    const lwW = 7.8;
+    const lwH = 3.65;
+    const lwX = -10.9;
+    const lwY = 2.2 + lwH / 2;
+    k.texBox(lwW, lwH, 0.06, lwX, lwY, -0.42, mAmber, 3.8);
+    k.box(lwW, lwH, 0.05, lwX, lwY, -0.52, glass, { alpha: 0.3 });
+    for (let i = 0; i <= 3; i += 1) {
+      k.box(0.11, lwH + 0.06, 0.14, -14.8 + (lwW * i) / 3, lwY, -0.56, metal);
+    }
+    for (const my of [2.2, 2.2 + lwH * 0.52, 2.2 + lwH]) {
+      k.box(lwW + 0.08, 0.11, 0.14, lwX, my, -0.56, metal);
+    }
+
+    // Second-storey warm amber glass window (`x: -14.8..-7.0`, `y: 6.85..10.15`).
+    const uwX0 = -14.8;
+    const uwX1 = -7.0;
+    const uwW = uwX1 - uwX0;
+    const uwY0 = 6.85;
+    const uwY1 = 10.15;
+    const uwH = uwY1 - uwY0;
+    const uwX = (uwX0 + uwX1) / 2;
+    const uwY = (uwY0 + uwY1) / 2;
+    k.texBox(uwW, uwH, 0.06, uwX, uwY, -0.42, mAmber, 3.8);
+    k.box(uwW, uwH, 0.05, uwX, uwY, -0.52, glass, { alpha: 0.3 });
+    for (let i = 0; i <= 3; i += 1) {
+      k.box(0.11, uwH + 0.06, 0.14, uwX0 + (uwW * i) / 3, uwY, -0.56, metal);
+    }
+    for (const my of [uwY0, uwY0 + uwH * 0.56, uwY1]) {
+      k.box(uwW + 0.08, 0.11, 0.14, uwX, my, -0.56, metal);
+    }
+    // Stone trim frame left of the upper window.
+    st(2.0, uwH, 1.3, -15.8, uwY, -0.6, mStone, 3.2);
+    // Thick flat concrete roof overhang above the left bay (lower than the 12.65m flanking piers!).
+    st(11.4, 1.05, 3.1, -12.3, 10.7, -1.15, mStoneL, 3.6);
+    st(11.5, 0.14, 3.2, -12.3, 11.28, -1.15, mStoneD, 3.4);
+
+    // -------------------------------------------------------------------------
+    // 3. TOP LANDING + WIDE STEPPED STONE STAIRS + 3 CUBE FOUNTAINS (CENTERED)
+    // -------------------------------------------------------------------------
+    // Top landing porch floor connecting the centered stairs straight into the glass tower plinth.
+    st(5.2, landY, 2.2, 0, landY / 2, -6.5, mPave, 3.4);
+    hooks?.solid?.(5.2, landY, 2.2, 0, landY / 2, -6.5, { car: false, camera: false });
+
+    // Wide stepped stone staircase centered right in front of the glass tower (`x: -2.3..+2.3`, width 4.6).
+    // Includes 3 deeper flat landing steps aligned with the 3 cube fountains, rising smoothly (`<= 0.19m`) to `plinthTop`.
+    const stairX = 0;
+    const stairW = 4.6;
+    const stepDefs = [
+      // [zFront, zBack, topY, light, fountain]
+      [-20.8, -19.5, 0.20, false, false],
+      [-19.5, -17.7, 0.39, true, true],   // Fountain 1 landing
+      [-17.7, -16.5, 0.58, false, false],
+      [-16.5, -15.3, 0.77, true, false],
+      [-15.3, -13.5, 0.96, false, true],  // Fountain 2 landing
+      [-13.5, -12.3, 1.15, true, false],
+      [-12.3, -11.1, 1.34, false, false],
+      [-11.1, -9.4, 1.53, true, true],    // Fountain 3 landing
+      [-9.4, -8.3, 1.72, false, false],
+      [-8.3, -7.4, 1.91, true, false],
+      [-7.4, -6.5, 2.10, false, false],
+    ];
+    for (const [z0, z1, topY, hasLight, hasFountain] of stepDefs) {
+      const d = z1 - z0;
+      const mz = (z0 + z1) / 2;
+      st(stairW, topY, d, stairX, topY / 2, mz, mStoneL, 3.2);
+      // Darker crisp riser strip on the front face of each step.
+      st(stairW + 0.02, 0.07, 0.06, stairX, topY - 0.035, z0 - 0.01, mStoneD, 2.4);
+      // Walkable low-rise collider (`<= 0.18m` rise, smoothly climbable by PhysicsCharacterController).
+      hooks?.solid?.(stairW, topY, d, stairX, topY / 2, mz, { car: false, camera: false });
+
+      // Stepped retaining cheek wall along the right edge of the stairs.
+      const rwH = topY + 0.62;
+      st(0.55, rwH, d + 0.04, stairX + stairW / 2 + 0.275, rwH / 2, mz, mStone, 2.8);
+
+      // Tiny round warm-white glowing step light flush on the right edge of every other step.
+      if (hasLight) {
+        k.cyl(0.24, 0.26, 0.04, stairX + stairW / 2 - 0.42, topY + 0.02, z0 + 0.45, warm, { glow: 1.0, tess: 10 });
+      }
+
+      // Stepped retaining wall on the left edge of the stairs + 3 cube fountains on pedestals.
+      const lwX = stairX - stairW / 2 - 0.72;
+      if (hasFountain) {
+        const pedH = topY + 0.48;
+        st(1.55, pedH, 1.65, lwX, pedH / 2, mz, mStone, 2.6);
+        // Thin dark charcoal square base pad.
+        k.box(1.48, 0.1, 1.48, lwX, pedH + 0.05, mz, metal);
+        // Dark textured grey stone cube fountain body.
+        const cubeH = 0.96;
+        const cubeY = pedH + 0.1 + cubeH / 2;
+        st(1.12, cubeH, 1.12, lwX, cubeY, mz, mFount, 1.8);
+        // Recessed pale-blue/white glowing top basin (crisp, not bright neon pool blue).
+        const topF = pedH + 0.1 + cubeH;
+        k.box(0.92, 0.04, 0.92, lwX, topF + 0.01, mz, "#dce5e9", { glow: 0.45 });
+        k.box(0.68, 0.04, 0.68, lwX, topF + 0.02, mz, "#eef4f7", { glow: 0.6 });
+        // Small bubbly white water spout jet in the center (animated gently).
+        const spout = a.cyl(0.1, 0.22, 0.34, lwX, topF + 0.19, mz, "#f6fbfd", { alpha: 0.85, glow: 0.75, tess: 8 });
+        a.ball(0.24, lwX, topF + 0.1, mz, "#ffffff", { alpha: 0.82, glow: 0.75, seg: 6, sy: 0.55 });
+        const phase = mz * 0.7;
+        L.animators.push((time) => {
+          spout.scaling.y = 0.85 + Math.sin(time * 7.5 + phase) * 0.2;
+        });
+      } else {
+        const lwH = topY + 0.52;
+        st(0.62, lwH, d + 0.04, stairX - stairW / 2 - 0.31, lwH / 2, mz, mStone, 2.8);
+      }
+    }
+    // Foreground flat stone paving apron at the bottom of the centered stairs + accent floor lights.
+    st(7.6, 0.08, 4.6, 0, 0.06, -21.9, mPave, 3.4);
+    for (const lx of [-2.4, 2.4]) k.cyl(0.24, 0.26, 0.04, lx, 0.11, -21.2, warm, { glow: 1.0, tess: 10 });
+
+    // -------------------------------------------------------------------------
+    // 4. STEPPED STONE PLANTER TERRACES & LUSH LEAFY BUSHES
+    // -------------------------------------------------------------------------
+    const planter = (x0, x1, z0, z1, h, seed = 0, ry = 0) => {
       const w = x1 - x0;
       const d = z1 - z0;
       const x = (x0 + x1) / 2;
       const z = (z0 + z1) / 2;
-      k.box(w, h, d, x, h / 2, z, stone);
-      k.box(w + 0.06, 0.06, d + 0.06, x, h + 0.03, z, cap);
-      k.box(w - 0.4, 0.06, d - 0.4, x, h + 0.05, z, "#2c5a33");
-      k.box(w - 0.5, 0.5, 0.7, x, h + 0.3, z0 + 0.6, hedge);
-      for (let px = x0 + 1; px < x1 - 0.6; px += 1.9) leafy(px, z0 + 2.3 + ((px * 7) % 1) * 0.8, h, 0.8 + ((px * 3) % 1) * 0.4);
+      st(w, h, d, x, h / 2, z, mStone, 3.0, { ry });
+      st(w + 0.08, 0.1, d + 0.08, x, h + 0.05, z, mStoneL, 3.0, { ry });
+      k.box(w - 0.45, 0.06, d - 0.45, x, h + 0.07, z, soil, { ry });
+      // Dense overlapping lush rounded bushes packed full across the bed so it reads as a planter, not steps.
+      const cols = Math.max(1, Math.round((w - 0.6) / 1.45));
+      const rows = Math.max(1, Math.round((d - 0.6) / 1.45));
+      for (let r = 0; r < rows; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          const lx = -w / 2 + 0.7 + ((c + 0.5) / cols) * Math.max(0.2, w - 1.4);
+          const lz = -d / 2 + 0.7 + ((r + 0.5) / rows) * Math.max(0.2, d - 1.4);
+          const jx = (hash(c * 13 + r * 7 + seed) - 0.5) * 0.45;
+          const jz = (hash(c * 5 + r * 17 + seed) - 0.5) * 0.45;
+          const px = x + (lx + jx) * Math.cos(ry) + (lz + jz) * Math.sin(ry);
+          const pz = z - (lx + jx) * Math.sin(ry) + (lz + jz) * Math.cos(ry);
+          bush(px, pz, h + 0.04, 0.85 + hash(c * 3 + r * 11 + seed) * 0.42, seed + c + r * 5);
+        }
+      }
     };
-    for (const [z0, z1, h] of tiers) {
-      bed(-16.5, -2.4, z0, z1, h);
-      bed(2.4, 7.2, z0, z1, h);
+
+    // Left of the centered stairs: 3 wide continuous tiered rough-stone planter walls.
+    planter(-20.4, -3.7, -20.2, -15.4, 0.85, 11);
+    planter(-20.4, -3.7, -15.4, -10.2, 1.45, 22);
+    planter(-20.4, -6.2, -10.2, -4.2, 2.05, 33);
+    planter(-6.2, -3.7, -10.2, -5.8, 1.85, 44);
+
+    // Right of the centered stairs (between stairs and driveway): 3 neat stepped planter terraces.
+    planter(3.0, 6.05, -10.4, -5.8, 1.5, 55);
+    planter(3.0, 6.05, -15.0, -10.4, 0.98, 66);
+    planter(3.0, 6.05, -19.2, -15.0, 0.48, 77);
+
+    // Low foreground leafy accent clusters flanking the bottom of the stairs.
+    bush(-3.9, -21.2, 0.08, 0.62, 88);
+    bush(3.9, -20.8, 0.08, 0.58, 99);
+
+    // Dark-green textured grass/moss paver bands along the bottom foreground.
+    const turfBand = (x0, x1, z0, z1) => {
+      const w = x1 - x0;
+      const d = z1 - z0;
+      const x = (x0 + x1) / 2;
+      const z = (z0 + z1) / 2;
+      st(w, 0.06, d, x, 0.05, z, mPave, 3.0);
+      k.texBox(w - 0.5, 0.06, d - 0.5, x, 0.065, z, mTurf, 2.6);
+    };
+    turfBand(-20.4, -3.85, -24.2, -20.2);
+    turfBand(3.85, 6.1, -24.2, -19.2);
+    // Crisp stone divider lines cutting the foreground turf into large paver squares.
+    st(0.28, 0.07, 4.0, -14.8, 0.072, -22.2, mPave, 2.4);
+    st(0.28, 0.07, 4.0, -9.3, 0.072, -22.2, mPave, 2.4);
+
+    // Two curved palm trees flanking the centered glass tower.
+    const leftPalm = k.palm(-13.8, -7.2, 1.12);
+    if (leftPalm) leftPalm.position.y = 2.02;
+    const rightPalm = k.palm(5.05, -7.4, 0.82);
+    if (rightPalm) rightPalm.position.y = 1.48;
+
+    // -------------------------------------------------------------------------
+    // 5. RIGHT SIDE: CONCRETE DRIVEWAY + MODERN ANGLED-PILLAR CARPORT (NO CAR!)
+    //    Stops cleanly at terraceGarage's left wall (x = 16.2).
+    // -------------------------------------------------------------------------
+    const cpX0 = 6.35;
+    const cpX1 = 16.05;
+    const cpW = cpX1 - cpX0;
+    const cpX = (cpX0 + cpX1) / 2;
+    // Clean concrete driveway running from the street into the carport.
+    st(cpW, 0.08, 24.0, cpX, 0.06, -12.0, mPave, 3.6);
+    for (let z = -22.0; z <= -2.0; z += 3.2) {
+      k.box(cpW - 0.4, 0.015, 0.05, cpX, 0.102, z, "#7d7770");
+    }
+    // Crisp black curb lines along both edges of the driveway (like the photo).
+    for (const cx of [cpX0 + 0.12, cpX1 - 0.12]) {
+      k.box(0.24, 0.16, 23.8, cx, 0.14, -12.0, metal);
     }
 
-    // The wide stair up the middle, nearly flat so you never trip, with dark risers so it reads as steps.
-    const top = -3.3;
-    const bottom = -19.4;
-    const steps = 12;
-    const run = (top - bottom) / steps;
-    for (let i = 0; i < steps; i += 1) {
-      const z = bottom + (i + 0.5) * run;
-      const h = 0.1 + (i / (steps - 1)) * 0.06;
-      k.box(4.8, h, run, 0, h / 2, z, cap);
-      k.box(4.8, 0.03, 0.08, 0, h + 0.005, z - run / 2 + 0.04, riser);
+    // Open modern flat dark-charcoal carport roof (`x: 6.4..16.15`, `z: -8.2..0.2`).
+    const cpRoofY = 5.35;
+    k.box(cpW + 0.25, 0.72, 8.5, cpX, cpRoofY, -4.0, carportCol);
+    k.box(cpW + 0.36, 0.14, 8.62, cpX, cpRoofY + 0.34, -4.0, carportTrim);
+    k.box(cpW + 0.36, 0.14, 8.62, cpX, cpRoofY - 0.34, -4.0, carportTrim);
+    // Warm recessed downlights under the carport roof soffit.
+    for (const lx of [9.0, 13.4]) {
+      for (const lz of [-6.0, -2.4]) {
+        k.cyl(0.22, 0.22, 0.03, lx, cpRoofY - 0.38, lz, warm, { glow: 0.95, tess: 10 });
+      }
     }
-    k.box(6.4, 0.1, 1.6, 0, 0.05, -20.2, stone);
-
-    // Three lit cube fountains on the left side of the stair, one on each terrace.
-    for (const z of [-17.2, -12.2, -7.2]) {
-      k.box(1.25, 0.03, 1.25, -1.85, 0.135, z, "#2a2c31");
-      k.box(0.95, 0.85, 0.95, -1.85, 0.575, z, "#8f8a82");
-      k.box(0.8, 0.04, 0.8, -1.85, 1.0, z, "#f7f4ef", { glow: 0.9 });
-      k.box(0.12, 0.22, 0.12, -1.85, 1.12, z, "#eef6f8", { alpha: 0.6, glow: 0.5 });
-      k.box(0.82, 0.62, 0.02, -1.85, 0.66, z - 0.485, "#eef6f8", { alpha: 0.35, glow: 0.3 });
+    // Bold angled/slanted dark-charcoal diagonal pillars on left and right front corners.
+    const tilt = 0.28; // Bottom forward toward street (-z), top meeting the roof header.
+    const pilLen = 5.35;
+    for (const px of [7.25, 15.15]) {
+      k.box(0.82, pilLen, 0.95, px, pilLen / 2 - 0.08, -7.45, carportCol, { rx: tilt });
+      // Subtle dark rear support post framing the carport back.
+      k.box(0.5, 5.05, 0.55, px, 2.52, -0.35, carportCol);
     }
+    // Light collider on the left front carport pillar so cars steer cleanly through the wide bay.
+    hooks?.solid?.(0.95, 4.8, 1.3, 7.25, 2.4, -7.45, { car: true, camera: false });
 
-    // Dark green grass bands along the street, set in stone.
-    k.box(13.8, 0.04, 4.6, -9.9, 0.04, -21.7, stone);
-    for (let j = 0; j < 4; j += 1) k.box(3.1, 0.05, 4.2, -4.85 - j * 3.35, 0.06, -21.7, grass);
-    k.box(4.6, 0.04, 4.6, 5.3, 0.04, -21.7, stone);
-    k.box(4.2, 0.05, 4.2, 5.3, 0.06, -21.7, grass);
-    for (const [x, z, s] of [[-16, -23.2, 0.7], [-3.6, -23.4, 0.55], [7, -23.3, 0.6]]) leafy(x, z, 0.06, s);
+    // Dark-stone recessed back & inner-right cladding of the carport bay (NO fake car!).
+    st(cpW - 0.2, 5.0, 0.2, cpX, 2.5, 0.02, mStoneD, 3.2);
+    st(0.14, 5.0, 8.2, cpX1 + 0.02, 2.5, -4.0, mStoneD, 3.2);
+    k.box(cpW - 1.2, 3.9, 0.12, cpX, 2.05, -0.06, "#3a3531");
+    k.box(3.8, 0.22, 0.14, cpX, 3.35, -0.1, warm, { glow: 0.65 });
 
-    // Palms either side of the glass entry, and one by the left wing.
-    k.palm(-5.6, -2.6, 1.05);
-    k.palm(5.4, -2.6, 0.95);
-    k.palm(-19.5, -4.5, 1.0);
+    // Tall grey concrete architectural frame ABOVE the carport with an open sky cutout window.
+    st(cpW + 0.15, 1.65, 2.1, cpX, 11.15, -4.6, mStone, 3.6);
+    st(1.65, 5.0, 2.1, cpX1 - 0.6, 8.1, -4.6, mStone, 3.4);
+    st(1.45, 5.0, 2.1, cpX0 + 0.85, 8.1, -4.6, mStone, 3.4);
+    st(cpW + 0.25, 0.16, 2.22, cpX, 12.04, -4.6, mStoneL, 3.2);
+    // Side concrete return tying the carport frame back to the main right wall.
+    st(1.4, 6.2, 5.2, cpX1 - 0.55, 8.8, -1.6, mStone, 3.6);
   },
   /**
    * Terrace backyard, like the photo: a glowing pool on a dark stone deck, two white daybeds, glass
@@ -949,8 +1374,27 @@ export const OUTSIDE = {
    * walls something your car and feet bump into; the doorway has no collider.
    */
   terraceGarage(k, a, L, s, hooks) {
-    const slab = "#f3f0ea";
-    const frame = "#1c1e22";
+    const mats = k.mats;
+    // Reuse Cozy Mansion's exact textured grey stone & paver materials from terraceFront.
+    const mStone = mats.stone("t-stone", "#a59f97", { blotch: 0.1, grain: 0.1, speck: 0.08, streaks: 0.05, seed: 101 });
+    const mPave = mats.stone("t-pave", "#9e9890", { blotch: 0.07, grain: 0.08, speck: 0.07, streaks: 0.03, seed: 505 });
+    const st = (w, h, d, x, y, z, mat = mStone, tile = 3.4) => k.texBox(w, h, d, x, y, z, mat, tile);
+
+    // Exterior shell colors matching terraceFront's modern dark-charcoal carport.
+    const roofCol = "#2f2b28";
+    const roofTrim = "#1b1917";
+    const frame = "#1b1917";
+    // Interior palette matching Cozy Mansion's indoor garage (cityTerrace.js & cityRooms.js).
+    const wood = "#c4a574";
+    const woodDark = "#8a5a32";
+    const wallIn = "#6e5340";
+    const ceilCol = "#1a1614";
+    const floorCol = "#a8a298";
+    const padCol = "#4a4642";
+    const ledCol = "#f4f1ea";
+    const cubeCol = "#f7f4ef";
+    const warm = "#ffe4b5";
+
     const x0 = 16.2;
     const x1 = 25.5;
     const front = -8.1;
@@ -958,14 +1402,20 @@ export const OUTSIDE = {
     const top = 5.32;
     const t = 0.4;
     const cx = (x0 + x1) / 2;
+    const inX0 = x0 + t;
+    const inX1 = x1 - t;
+    const inZ0 = front + t;
+    const inZ1 = back - t;
     const inW = x1 - x0 - t * 2;
     const inD = back - front - t * 2;
     const inZ = (front + back) / 2;
     const doorW = 6.5;
     const doorH = 3.4;
     const pier = (x1 - x0 - doorW) / 2;
+
+    // Exterior textured grey stone shell (exact same dimensions & colliders as before).
     const wall = (w, h, d, x, y, z) => {
-      k.box(w, h, d, x, y, z, s.wall);
+      st(w, h, d, x, y, z, mStone, 3.4);
       hooks?.solid?.(w, h, d, x, y, z);
     };
     wall(t, top, back - front, x0 + t / 2, top / 2, inZ);
@@ -973,31 +1423,138 @@ export const OUTSIDE = {
     wall(inW, top, t, cx, top / 2, back - t / 2);
     for (const side of [-1, 1]) wall(pier, top, t, cx + side * (doorW / 2 + pier / 2), top / 2, front + t / 2);
     // The header over the door is only a look: a collider there would block cars at any height.
-    k.box(doorW, top - doorH, t, cx, (top + doorH) / 2, front + t / 2, s.wall);
-    k.box(doorW + 0.3, 0.18, 0.06, cx, doorH + 0.09, front - 0.03, frame);
-    for (const side of [-1, 1]) k.box(0.15, doorH, 0.06, cx + side * (doorW / 2 + 0.075), doorH / 2, front - 0.03, frame);
-    // The flat roof sits a step above the carport's slab, which stops at the garage's left wall.
-    k.box(x1 - x0 + 0.2, 0.36, back - front, cx + 0.1, 5.5, inZ, slab);
-    k.box(inW, 0.04, inD, cx, top - 0.02, inZ, "#ece8e1");
-    k.box(inW, 0.04, inD, cx, 0.08, inZ, "#b9b4ab");
-    for (const side of [-1, 1]) k.box(0.12, 0.012, inD - 2.4, cx + side * 2.5, 0.105, inZ + 0.8, "#f3d24a");
-    for (const z of [inZ - 2.2, inZ + 2.2]) k.box(3, 0.06, 0.36, cx, top - 0.07, z, "#fff6d8", { glow: 1 });
-    k.box(3.4, 1.5, 0.05, cx + 1.9, 2, back - t - 0.03, "#c4a574");
-    k.box(1.6, 0.05, 0.05, cx - 2.4, 1.2, back - t - 0.03, frame);
-    k.box(doorW + 0.6, 0.04, front + L.setback, cx, 0.08, (front - L.setback) / 2, "#a9a49b");
-    for (const side of [-1, 1]) k.box(0.18, 0.05, front + L.setback, cx + side * 3.6, 0.09, (front - L.setback) / 2, "#d9d4cc");
+    st(doorW, top - doorH, t, cx, (top + doorH) / 2, front + t / 2, mStone, 3.4);
 
-    // The door is slats hung from the top of the doorway that roll up into a drum behind the header.
+    // Crisp dark-charcoal doorway surround + interior soffit/jamb liner (no colliders).
+    k.box(doorW + 0.36, 0.2, 0.08, cx, doorH + 0.1, front - 0.04, frame);
+    for (const side of [-1, 1]) {
+      k.box(0.18, doorH, 0.08, cx + side * (doorW / 2 + 0.09), doorH / 2, front - 0.04, frame);
+      k.box(0.03, doorH, t + 0.02, cx + side * (doorW / 2 - 0.015), doorH / 2, front + t / 2, frame);
+      // Warm modern wall-sconce cube lights on the front stone piers.
+      const sx = cx + side * (doorW / 2 + pier / 2);
+      k.box(0.28, 0.42, 0.14, sx, 2.55, front - 0.07, roofCol);
+      k.box(0.2, 0.28, 0.04, sx, 2.55, front - 0.145, warm, { glow: 0.85 });
+    }
+    k.box(doorW, 0.03, t + 0.02, cx, doorH + 0.015, front + t / 2, frame);
+
+    // Flat dark-charcoal roof fascia matching the adjacent carport slab (starts cleanly at x = 16.2).
+    k.box(x1 - x0 + 0.2, 0.36, back - front + 0.12, cx + 0.1, 5.5, inZ, roofCol);
+    k.box(x1 - x0 + 0.3, 0.1, back - front + 0.22, cx + 0.1, 5.69, inZ, roofTrim);
+    k.box(x1 - x0 + 0.3, 0.09, back - front + 0.22, cx + 0.1, 5.31, inZ, roofTrim);
+
+    // --- INTERIOR (matches Cozy Mansion's indoor garage: dark walnut + wood slats + glowing cubes) ---
+    // Dark espresso ceiling panel + soft warm LED cove border strip.
+    k.box(inW - 0.04, 0.06, inD - 0.04, cx, top - 0.04, inZ, ceilCol);
+    const coveY = top - 0.11;
+    k.box(inW - 0.3, 0.04, 0.05, cx, coveY, inZ1 - 0.12, ledCol, { glow: 0.7 });
+    k.box(inW - 0.3, 0.04, 0.05, cx, coveY, inZ0 + 0.12, ledCol, { glow: 0.7 });
+    k.box(0.05, 0.04, inD - 0.3, inX0 + 0.12, coveY, inZ, ledCol, { glow: 0.7 });
+    k.box(0.05, 0.04, inD - 0.3, inX1 - 0.12, coveY, inZ, ledCol, { glow: 0.7 });
+    // Two rows of glowing cream cube ceiling lights (echoing the indoor garage's cube lights).
+    for (const lx of [cx - 2.2, cx + 2.2]) {
+      for (const lz of [inZ - 1.9, inZ + 1.9]) {
+        k.box(0.76, 0.05, 0.76, lx, top - 0.09, lz, roofTrim);
+        k.box(0.62, 0.14, 0.62, lx, top - 0.17, lz, cubeCol, { glow: 0.9 });
+      }
+    }
+
+    // Thin dark-walnut backing panels inset slightly from the stone walls (prevents z-fighting).
+    k.box(0.02, top - 0.14, inD - 0.04, inX0 + 0.015, (top + 0.1) / 2, inZ, wallIn);
+    k.box(0.02, top - 0.14, inD - 0.04, inX1 - 0.015, (top + 0.1) / 2, inZ, wallIn);
+    k.box(inW - 0.04, top - 0.14, 0.02, cx, (top + 0.1) / 2, inZ1 - 0.015, wallIn);
+    const inPierW = pier - t;
+    for (const side of [-1, 1]) {
+      k.box(inPierW - 0.02, top - 0.14, 0.02, cx + side * (doorW / 2 + inPierW / 2), (top + 0.1) / 2, inZ0 + 0.015, wallIn);
+    }
+    k.box(doorW - 0.02, top - doorH - 0.08, 0.02, cx, (top + doorH) / 2 - 0.02, inZ0 + 0.015, wallIn);
+
+    // Clean dark baseboard along interior walls.
+    k.box(0.04, 0.1, inD - 0.06, inX0 + 0.04, 0.15, inZ, ceilCol);
+    k.box(0.04, 0.1, inD - 0.06, inX1 - 0.04, 0.15, inZ, ceilCol);
+    k.box(inW - 0.06, 0.1, 0.04, cx, 0.15, inZ1 - 0.04, ceilCol);
+
+    // Vertical warm-wood slats along all interior walls (no colliders).
+    const slatH = top - 0.36;
+    const slatY = 0.1 + slatH / 2;
+    const slatStep = 0.34;
+    for (let z = inZ0 + 0.24; z < inZ1 - 0.18; z += slatStep) {
+      k.box(0.05, slatH, 0.1, inX0 + 0.055, slatY, z, wood);
+      k.box(0.05, slatH, 0.1, inX1 - 0.055, slatY, z, wood);
+    }
+    for (let x = inX0 + 0.24; x < inX1 - 0.18; x += slatStep) {
+      k.box(0.1, slatH, 0.05, x, slatY, inZ1 - 0.055, wood);
+      if (x < cx - doorW / 2 - 0.12 || x > cx + doorW / 2 + 0.12) {
+        k.box(0.1, slatH, 0.05, x, slatY, inZ0 + 0.055, wood);
+      }
+    }
+
+    // Flush-mounted fluted dark-wood pilasters topped with glowing cream cube lights (no colliders,
+    // kept tucked against the walls so cars and golf carts have full clearance).
+    const postH = 2.35;
+    const postY = 0.1 + postH / 2;
+    const cubeY = 0.1 + postH + 0.32;
+    for (const px of [cx - 2.9, cx, cx + 2.9]) {
+      for (let i = -2; i <= 2; i += 1) {
+        k.box(0.08, postH, 0.14, px + i * 0.1, postY, inZ1 - 0.15, woodDark);
+      }
+      k.box(0.62, 0.55, 0.32, px, cubeY, inZ1 - 0.2, cubeCol, { glow: 0.85 });
+    }
+    for (const pz of [inZ - 1.8, inZ + 1.8]) {
+      for (let i = -2; i <= 2; i += 1) {
+        k.box(0.14, postH, 0.08, inX0 + 0.15, postY, pz + i * 0.1, woodDark);
+        k.box(0.14, postH, 0.08, inX1 - 0.15, postY, pz + i * 0.1, woodDark);
+      }
+      k.box(0.32, 0.55, 0.62, inX0 + 0.2, cubeY, pz, cubeCol, { glow: 0.85 });
+      k.box(0.32, 0.55, 0.62, inX1 - 0.2, cubeY, pz, cubeCol, { glow: 0.85 });
+    }
+
+    // Warm stone floor (#d9d4cc) + twin dark-grey parking pads framed by glowing LED strips
+    // (aligned with TERRACE_GARAGE stalls at x = 18.7 and 23.05, leaving center cx = 20.85 clear).
+    k.box(inW, 0.04, inD, cx, 0.08, inZ, floorCol);
+    for (const sx of [18.7, 23.05]) {
+      const pw = 2.25;
+      const pd = 4.7;
+      k.box(pw, 0.016, pd, sx, 0.108, -3.5, padCol);
+      k.box(pw - 0.12, 0.014, 0.04, sx, 0.118, -3.5 - pd / 2 + 0.08, ledCol, { glow: 1 });
+      k.box(pw - 0.12, 0.014, 0.04, sx, 0.118, -3.5 + pd / 2 - 0.08, ledCol, { glow: 1 });
+      k.box(0.04, 0.014, pd - 0.12, sx - pw / 2 + 0.08, 0.118, -3.5, ledCol, { glow: 1 });
+      k.box(0.04, 0.014, pd - 0.12, sx + pw / 2 - 0.08, 0.118, -3.5, ledCol, { glow: 1 });
+    }
+
+    // Textured concrete driveway & dark curbs matching terraceFront's carport driveway.
+    const driveLen = front + L.setback;
+    const driveZ = (front - L.setback) / 2;
+    st(doorW + 0.6, 0.04, driveLen, cx, 0.08, driveZ, mPave, 3.6);
+    for (let z = -L.setback + 2.0; z < front - 0.8; z += 3.2) {
+      k.box(doorW + 0.2, 0.012, 0.05, cx, 0.102, z, "#7d7770");
+    }
+    for (const side of [-1, 1]) k.box(0.22, 0.12, driveLen, cx + side * 3.6, 0.12, driveZ, frame);
+
+    // Sleek modern dark-charcoal slatted roll-up door with a top row of warm frosted windows.
+    // Hung from the top of the doorway so it rolls up smoothly into the drum behind the header.
     const scene = a.parent.getScene();
     const door = new TransformNode("city-garage-door", scene);
     door.parent = a.parent;
     door.position.set(cx, doorH, front + t + 0.06);
     const dk = createKit(scene, door, a.mats);
     const slats = 7;
+    const slatPitch = doorH / slats;
+    // Thin matte-black backing behind the slats so interior lights don't bleed through the seams.
+    dk.box(doorW - 0.08, doorH, 0.02, 0, -doorH / 2, 0.03, "#141210");
     for (let i = 0; i < slats; i += 1) {
-      dk.box(doorW - 0.08, doorH / slats - 0.03, 0.07, 0, -(i + 0.5) * (doorH / slats), 0, i % 2 ? "#e9e6e0" : "#dcd8d0");
+      const py = -(i + 0.5) * slatPitch;
+      dk.box(doorW - 0.08, slatPitch - 0.018, 0.07, 0, py, 0, i % 2 ? "#2c2926" : "#24211f");
+      // Top panel: four sleek frosted warm-glowing glass inserts (opaque so there's no alpha-sort artifact).
+      if (i === 0) {
+        for (let w = 0; w < 4; w += 1) {
+          const wx = -2.25 + w * 1.5;
+          dk.box(1.12, slatPitch - 0.16, 0.04, wx, py, -0.045, frame);
+          dk.box(1.02, slatPitch - 0.22, 0.04, wx, py, -0.07, "#ebd1a2", { glow: 0.48 });
+        }
+      }
     }
-    dk.box(0.8, 0.07, 0.05, 0, -doorH + 0.35, -0.06, frame);
+    // Subtle warm-wood horizontal accent bar on the lower panel (hints at the wood-slat interior).
+    dk.box(0.95, 0.07, 0.05, 0, -doorH + 0.35, -0.06, wood);
     a.cyl(0.62, 0.62, doorW, cx, doorH + 0.32, front + t + 0.36, frame, { rz: Math.PI / 2 });
 
     const doorX = L.cx - L.fz * cx;

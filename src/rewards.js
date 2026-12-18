@@ -13,10 +13,16 @@ const WALLET_KEY = "asmr-squishy-obby:wallet";
 
 /** Looks every player starts with. Everything else is bought in the rewards shop. */
 const FREE_IDS = new Set([
+  "avatar:sagey2k",
+  "avatar:pinkcoquette",
+  "avatar:berrybraids",
   "outfit:y2k",
   "face:glam",
   "dance:cheer",
   "dance:none",
+  "hair:bubblebraids",
+  "hair:coquettecurls",
+  "hair:chunkybraids",
   "hair:softwaves",
   "hair:straight",
   "hair:wolfcut",
@@ -24,6 +30,7 @@ const FREE_IDS = new Set([
   "costume:none",
   "costume:elf",
   "costume:leaves",
+  "clothes:classicjeanshorts",
 ]);
 
 /**
@@ -134,24 +141,34 @@ const CLOTHES_PRICES = {
   berrycrop: 2,
   ruffletop: 3,
   comfysweater: 2,
+  classicjeanshorts: 0,
   sagecargo: 2,
   lacepants: 2,
   jeanshorts: 2,
   ruffleskirt: 2,
   brownshorts: 1,
+  pinksocks: 1,
+  brownsocks: 1,
   stripesocks: 1,
   stockings: 1,
   legwarmers: 1,
   locket: 1,
+  goldpendant: 1,
   pearls: 1,
 };
 
 /** [item key, coin cost, shop group]. Rainbow sits with hair colors; the bow is an extra. */
+const FEATURED_AVATARS = new Set(["sagey2k", "pinkcoquette", "berrybraids"]);
 const CATALOG = [
+  ...Object.entries(READY_PRICES)
+    .filter(([id]) => FEATURED_AVATARS.has(id))
+    .map(([id, cost]) => [`avatar:${id}`, cost, "avatar"]),
   ["avatar:buns", 4, "avatar"],
   ["avatar:preppy", 5, "avatar"],
   ["avatar:pretty", 6, "avatar"],
-  ...Object.entries(READY_PRICES).map(([id, cost]) => [`avatar:${id}`, cost, "avatar"]),
+  ...Object.entries(READY_PRICES)
+    .filter(([id]) => !FEATURED_AVATARS.has(id))
+    .map(([id, cost]) => [`avatar:${id}`, cost, "avatar"]),
   ["extra:outfitmaker", 5, "maker"],
   ["outfit:street", 2, "outfit"],
   ["outfit:tennis", 2, "outfit"],
@@ -298,10 +315,12 @@ export function priceOf(key) {
 export function isOwned(wallet, key) {
   if (FREE_IDS.has(key) || wallet.owned.includes(key)) return true;
   return Object.entries(AVATAR_LOOKS).some(([id, look]) => {
-    if (!wallet.owned.includes(`avatar:${id}`)) return false;
+    const avatarKey = `avatar:${id}`;
+    if (!FREE_IDS.has(avatarKey) && !wallet.owned.includes(avatarKey)) return false;
     return (
       key === `outfit:${look.outfit}` ||
       key === `hair:${look.hair}` ||
+      Object.values(look.clothes ?? {}).some((piece) => piece !== "none" && key === `clothes:${piece}`) ||
       (look.costume && look.costume !== "none" && key === `costume:${look.costume}`)
     );
   });

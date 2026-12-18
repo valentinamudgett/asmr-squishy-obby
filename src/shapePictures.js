@@ -7,6 +7,19 @@ const SHOES = "#3d2c3a";
 const HEAD = `<circle cx="20" cy="10" r="7.5" fill="${SKIN}"/>`;
 
 const PICTURES = {
+  // Slim tapered torso and smooth arms with chunky blocky legs, like a stylized Roblox girl avatar.
+  doll: `
+    <g stroke="${INK}" stroke-width="1.3" stroke-linejoin="round">
+      <rect x="11.2" y="34" width="8.5" height="15" rx="1.2" fill="${PANTS}"/>
+      <rect x="20.3" y="34" width="8.5" height="15" rx="1.2" fill="${PANTS}"/>
+      <rect x="11.2" y="45.5" width="8.5" height="3.5" rx="1" fill="${SHOES}"/>
+      <rect x="20.3" y="45.5" width="8.5" height="3.5" rx="1" fill="${SHOES}"/>
+    </g>
+    <path d="M13.6 21 L10 33 M26.4 21 L30 33" stroke="${INK}" stroke-width="5.6" stroke-linecap="round"/>
+    <path d="M13.6 21 L10 33 M26.4 21 L30 33" stroke="${SKIN}" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M13.6 21 L12 26.5 M26.4 21 L28 26.5" stroke="${SHIRT}" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M13.4 20.5 Q20 17 26.6 20.5 Q24.8 27 25.4 31.5 Q26.2 35 23.8 36 L16.2 36 Q13.8 35 14.6 31.5 Q15.2 27 13.4 20.5 Z" fill="${SHIRT}" stroke="${INK}" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M14.8 32.5 Q20 34 25.2 32.5 Q26 35.5 23.8 36 L16.2 36 Q14 35.5 14.8 32.5 Z" fill="${PANTS}" stroke="${INK}" stroke-width="1.1" stroke-linejoin="round"/>`,
   // Soft rounded body, tapering arms and legs.
   human: `
     <path d="M17 39 L16 48 M23 39 L24 48" stroke="${INK}" stroke-width="6.6" stroke-linecap="round"/>

@@ -40,6 +40,7 @@ export function mix(a, b, t) {
 export const FINISH_SIZE = {
   plain: 4, wood: 2.4, deck: 2.4, tile: 1.2, marble: 3, carpet: 2, stone: 2.4, limestone: 3.6, logs: 1.6,
   brick: 1.6, slats: 2, stripes: 1.2, panel: 2, grass: 3, sand: 3, gravel: 2, shingle: 1.6, water: 4, walnut: 2.4,
+  travertine: 3.2, riverstone: 1.8,
 };
 
 function paint(ctx, kind, hex, alt, rand) {
@@ -242,6 +243,84 @@ function paint(ctx, kind, hex, alt, rand) {
     case "water":
       speckle(80, 14, ["#ffffff"], 0.15);
       break;
+    case "travertine": {
+      // Warm honed coastal limestone/travertine slabs with soft horizontal banding and delicate grout.
+      const rows = 4;
+      const step = S / rows;
+      for (let r = 0; r < rows; r += 1) {
+        const off = (r % 2) * (S / 4);
+        for (let c = -1; c <= 2; c += 1) {
+          const x = c * (S / 2) + off;
+          ctx.fillStyle = shade(hex, (rand() - 0.5) * 0.055);
+          ctx.fillRect(x, r * step, S / 2, step);
+        }
+      }
+      for (let i = 0; i < 42; i += 1) {
+        ctx.globalAlpha = 0.06 + rand() * 0.09;
+        ctx.fillStyle = i % 2 ? alt : shade(hex, 0.12);
+        ctx.fillRect(0, rand() * S, S, 1 + rand() * 3.5);
+      }
+      ctx.globalAlpha = 1;
+      speckle(380, 1.8, [shade(hex, -0.07), shade(hex, 0.06)], 0.32);
+      ctx.fillStyle = shade(hex, -0.14);
+      ctx.globalAlpha = 0.45;
+      for (let r = 0; r <= rows; r += 1) ctx.fillRect(0, r * step - 0.6, S, 1.2);
+      for (let r = 0; r < rows; r += 1) {
+        const off = (r % 2) * (S / 4);
+        for (let c = 0; c <= 2; c += 1) ctx.fillRect(c * (S / 2) + off - 0.6, r * step, 1.2, step);
+      }
+      ctx.globalAlpha = 1;
+      break;
+    }
+    case "riverstone": {
+      // Rounded coastal stacked fieldstone / river-rock panel with recessed warm mortar.
+      ctx.fillStyle = alt && alt !== "#000" && alt !== "#000000" ? alt : shade(hex, -0.45);
+      ctx.fillRect(0, 0, S, S);
+      const rows = 8;
+      const rh = S / rows;
+      for (let r = 0; r < rows; r += 1) {
+        let x = -rand() * 28;
+        while (x < S + 32) {
+          const w = 26 + rand() * 38;
+          const h = rh * (0.72 + rand() * 0.34);
+          const cx = x + w / 2;
+          const cy = r * rh + rh / 2 + (rand() - 0.5) * 4;
+          const rx = w * 0.45;
+          const ry = h * 0.44;
+          const tone = shade(hex, (rand() - 0.5) * 0.28);
+          const drawStone = (ox, oy) => {
+            ctx.beginPath();
+            const pts = 9;
+            for (let k = 0; k < pts; k += 1) {
+              const a = (k / pts) * Math.PI * 2;
+              const j = 0.86 + Math.sin(k * 2.7 + r * 1.9 + x * 0.1) * 0.12;
+              const px = cx + ox + Math.cos(a) * rx * j;
+              const py = cy + oy + Math.sin(a) * ry * j;
+              if (k === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            const g = ctx.createLinearGradient(cx + ox - rx * 0.3, cy + oy - ry, cx + ox + rx * 0.3, cy + oy + ry);
+            g.addColorStop(0, shade(tone, 0.16));
+            g.addColorStop(0.55, tone);
+            g.addColorStop(1, shade(tone, -0.22));
+            ctx.fillStyle = g;
+            ctx.fill();
+            ctx.strokeStyle = shade(tone, -0.35);
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          };
+          drawStone(0, 0);
+          if (cx - rx < 0) drawStone(S, 0);
+          if (cx + rx > S) drawStone(-S, 0);
+          if (cy - ry < 0) drawStone(0, S);
+          if (cy + ry > S) drawStone(0, -S);
+          x += w * 0.88;
+        }
+      }
+      speckle(260, 1.5, [shade(hex, -0.18), shade(hex, 0.12)], 0.25);
+      break;
+    }
     default:
       break;
   }
@@ -271,8 +350,10 @@ export function finishes(scene) {
         material.diffuseTexture = texture;
       }
       const glossy = kind === "marble" || kind === "tile";
-      material.specularColor = glossy ? new Color3(0.55, 0.55, 0.55) : kind === "wood" || kind === "walnut" ? new Color3(0.14, 0.14, 0.14) : new Color3(0.04, 0.04, 0.04);
+      const satin = kind === "wood" || kind === "walnut" || kind === "travertine";
+      material.specularColor = glossy ? new Color3(0.55, 0.55, 0.55) : satin ? new Color3(0.16, 0.15, 0.13) : new Color3(0.04, 0.04, 0.04);
       material.specularPower = glossy ? 90 : 32;
+      if (kind === "riverstone") material.emissiveColor = new Color3(0.18, 0.16, 0.14);
       material.fogEnabled = false;
       cache.set(key, material);
       return material;

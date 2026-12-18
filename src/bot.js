@@ -1210,7 +1210,8 @@ function makeRegulars() {
     else bads += 1;
     // Rolled last so the seeded rolls above stay the same as before costumes existed.
     look.costume = rand() < 0.7 ? pick(COSTUMES.filter((costume) => costume.id !== "none"), rand).id : "none";
-    look.shape = rand() < 0.2 ? "blocky" : "human";
+    const shapeRoll = rand();
+    look.shape = shapeRoll < 0.7 ? "doll" : shapeRoll < 0.85 ? "human" : "blocky";
     regulars.push({ id, name, look, skill, lane, cap });
   });
   return regulars;

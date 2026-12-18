@@ -1969,11 +1969,18 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
 
   for (const preset of PRESETS) {
     const button = makeButton("chip", () => {
-      if (canUse("face", preset.face)) look.face = preset.face;
+      if (preset.face && canUse("face", preset.face)) look.face = preset.face;
+      if (preset.age) look.age = preset.age;
+      if (preset.shape) look.shape = preset.shape;
       if (!colorLocked(preset.hairColor)) look.hairColor = preset.hairColor;
       if (canUse("outfit", preset.outfit)) {
         look.outfit = preset.outfit;
-        takeOffClothes("top", "bottom", "socks");
+        takeOffClothes("hat", "top", "bottom", "socks", "neck");
+      }
+      if (preset.clothes) {
+        for (const [slot, id] of Object.entries(preset.clothes)) {
+          if (id === "none" || canUse("clothes", id)) look.clothes[slot] = id;
+        }
       }
       look.skinColor = preset.skinColor;
       look.bow = preset.bow ? canUse("extra", "bow") || look.bow : false;
@@ -2477,6 +2484,12 @@ function bindShop(onOwned) {
       button.dataset.item = item.key;
       button.dataset.label = item.label;
       button.addEventListener("click", () => {
+        if (item.kind === "avatar" && isOwned(wallet, item.key)) {
+          equipReward(item);
+          paint(t("shop.wearing"));
+          onOwned(item);
+          return;
+        }
         const result = tryBuy(wallet, item.key, coins);
         if (!result.ok) {
           paint(t("shop.broke"));
@@ -2513,14 +2526,16 @@ function bindShop(onOwned) {
       const owned = isOwned(wallet, key);
       const cost = priceOf(key);
       const short = !owned && coins.coins < cost;
-      button.disabled = owned;
+      const wearAvatar = owned && key.startsWith("avatar:");
+      button.disabled = owned && !wearAvatar;
       button.classList.toggle("is-short", short);
-      if (owned) button.textContent = t("shop.owned");
+      if (wearAvatar) button.textContent = t("shop.wear");
+      else if (owned) button.textContent = t("shop.owned");
       else button.replaceChildren(`${t("shop.buy")} · ${cost}`, coinGlyph());
       const label = button.dataset.label;
       button.setAttribute(
         "aria-label",
-        owned ? `${label}, ${t("shop.owned")}` : `${label}, ${t("shop.buy")} ${coinCount(cost)}`,
+        wearAvatar ? `${label}, ${t("shop.wear")}` : owned ? `${label}, ${t("shop.owned")}` : `${label}, ${t("shop.buy")} ${coinCount(cost)}`,
       );
       button.closest(".shop-item")?.classList.toggle("is-owned", owned);
     });
@@ -2548,8 +2563,10 @@ function bindShop(onOwned) {
 
   function equipReward(item) {
     if (item.kind === "avatar") {
+      const face = look.face;
       Object.assign(look, item.look);
-      look.clothes = defaultClothes();
+      look.face = face;
+      look.clothes = { ...defaultClothes(), ...item.look.clothes };
     }
     else if (item.kind === "outfit") look.outfit = item.id;
     else if (item.kind === "face") look.face = item.id;
