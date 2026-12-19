@@ -111,7 +111,8 @@ export function createAirport(host, { shapes = null, onToast, onSpot, onCoins, o
   // Past the hedge: the gates, apron, taxiway, and runway, on the countryside.
   const air = new TransformNode("city-airside", scene);
   air.parent = host.root;
-  air.position.set(host.at.x, host.at.y, host.at.z);
+  const airShift = C.z + 112.5;
+  air.position.set(host.at.x, host.at.y, host.at.z + airShift);
   const ak = host.makeKit(air);
   ak.box(150, 0.06, 52, 115, AIR_Y, -233, "#9aa1ab");
   ak.box(720, 0.06, 18, 40, AIR_Y + 0.004, -272, "#6b717c");

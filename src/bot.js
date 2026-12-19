@@ -328,7 +328,7 @@ export function createBots(scene, { graphics, course, onChat, onRoster }) {
           runner.build();
           built = true;
         }
-        runner.setShown(wanted && runner.built);
+        runner.setShown(wanted && runner.built && !runner.hidden);
         if (!runner.shown) return;
         runner.draw(dt, camera, time, distance > tuning.near);
         shown.push(runner);
@@ -357,6 +357,9 @@ function createRunner(scene, graphics, course, regular, onChat, speak, playerInd
   let fall = null;
   let teeter = null;
   let wait = 0;
+  // A troll from botTroll.js moving it, and whether that left its body tipped over.
+  let held = null;
+  let tipped = false;
   let friend = false;
   // Where a non-friend is on its own levels: a pad index with no pad behind it.
   let roaming = null;
@@ -514,6 +517,7 @@ function createRunner(scene, graphics, course, regular, onChat, speak, playerInd
     } else {
       roaming = { index: pad?.index ?? laneStart(index), wait: 0 };
       pad = null;
+      held = null;
       hop = null;
       walk = null;
       fall = null;
@@ -687,6 +691,7 @@ function createRunner(scene, graphics, course, regular, onChat, speak, playerInd
    * you are, when you're police) it breaks out right by you instead of starting in the cell.
    */
   function enterJail(plan, order, near = null) {
+    held = null;
     hop = null;
     walk = null;
     fall = null;
@@ -1089,6 +1094,22 @@ function createRunner(scene, graphics, course, regular, onChat, speak, playerInd
       pose.trick = null;
       pose.trickP = 0;
       pose.sink = 0;
+      if (held) {
+        if (held.tick(dt, pose, pad)) return;
+        // Carries on from where the troll left it standing.
+        const target = held.pad && !held.pad.removed ? held.pad : pad;
+        held = null;
+        pad = target;
+        const reach = Math.max(0.2, (target.walkRadius ?? 1) * 0.8);
+        offset.x = pose.x - target.mesh.position.x;
+        offset.z = pose.z - target.mesh.position.z;
+        const out = Math.hypot(offset.x, offset.z);
+        if (out > reach) {
+          offset.x *= reach / out;
+          offset.z *= reach / out;
+        }
+        wait = between(skill.pause);
+      }
       if (fall) {
         fall.time += dt;
         fall.vy -= GRAVITY * dt;
@@ -1148,9 +1169,38 @@ function createRunner(scene, graphics, course, regular, onChat, speak, playerInd
     draw(dt, camera, time, far) {
       frame += 1;
       skipped += dt;
-      if (far && frame % 2 === 0) return;
+      if (far && frame % 2 === 0 && !held) return;
       figure.update(skipped, pose, camera, time);
       skipped = 0;
+      if (held) {
+        held.pose?.(figure.avatar);
+        tipped = true;
+      } else if (tipped) {
+        tipped = false;
+        figure.avatar.root.rotation.x = 0;
+        figure.avatar.root.rotation.z = 0;
+      }
+    },
+    /**
+     * A troll takes over (botTroll.js): `act.tick(dt, pose, pad)` moves it until it returns false,
+     * `act.pose(avatar)` tips the body once it's drawn, and `act.hidden` keeps it out of sight.
+     * Then it carries on from `act.pad`, or the pad it was on. Only a friend playing next to you.
+     */
+    troll(act) {
+      if (!friend || jail || !pad || held) return false;
+      held = act;
+      hop = null;
+      walk = null;
+      fall = null;
+      teeter = null;
+      figure?.avatar.stopDance();
+      return true;
+    },
+    get trolled() {
+      return held !== null;
+    },
+    get hidden() {
+      return Boolean(held?.hidden);
     },
   };
   roaming = { index: laneStart(playerIndex) + Math.floor(Math.random() * PADS_PER_LEVEL), wait: 0 };

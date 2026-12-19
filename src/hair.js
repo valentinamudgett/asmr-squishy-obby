@@ -147,7 +147,7 @@ function surface(scene, name, cols, rows, point, { ref = () => [0, 0.02, 0], col
  * `groove` darkens its edges, so neighboring locks read as separate strands. Vertex colors hold
  * the shade in red and how highlighted it is in green.
  */
-function hairLock(scene, points, { width, thick, taper = 0.85, root = 0.7, shade = 1, light = 0, steps = 28, around = 8, closed = false, from = null, twist = 0, groove = 0.2 }) {
+function hairLock(scene, points, { width, thick, taper = 0.85, root = 0.7, shade = 1, light = 0, steps = 28, around = 8, closed = false, from = null, twist = 0, groove = 0.28 }) {
   const spans = Math.max(1, points.length - (closed ? 0 : 1));
   const per = Math.max(2, Math.round(steps / spans));
   const path = Curve3.CreateCatmullRomSpline(points, per, closed).getPoints();
@@ -189,7 +189,7 @@ function hairLock(scene, points, { width, thick, taper = 0.85, root = 0.7, shade
     const s = i / (count - 1);
     const halfWidth = (width / 2) * Math.min(1, root + s * 3) * (1 - taper * s ** 1.6);
     const halfThick = (thick / 2) * (closed ? 1 : 1 - 0.55 * s);
-    const tone = shade * (closed ? 1 : 0.9 + 0.1 * Math.min(1, s * 2.5));
+    const tone = shade * (closed ? 1 : 0.78 + 0.22 * Math.min(1, s * 2.4));
     for (let j = 0; j < around; j += 1) {
       const a = (j / around) * TAU;
       const ca = Math.cos(a) * halfWidth;
@@ -1177,30 +1177,6 @@ const STYLES = {
       baseballCap(k, { front: 0.74, back: 1.12, lift: 0.066 });
     },
   },
-  fluffycurls: {
-    build(k) {
-      // A full head of corkscrews, with the forehead left clear for a thin white band.
-      cap(k, { edge: hairline({ front: 0.5, temple: 0.78, side: 1.25, back: 1.9 }), lift: 0.022 });
-      under(k, { top: 0.04, bottom: -0.34, gap: 2.15, r: 0.22, tone: 0.7 });
-      for (let i = 0; i < 11; i += 1) {
-        const az = -2.6 + (i / 10) * 5.2;
-        if (Math.abs(az) < 0.42) continue;
-        curlLock(k, scalp(az, 0.22 + (i % 3) * 0.08, 0.04), { length: 0.16 + (i % 2) * 0.04, radius: 0.016, turns: 2.2, width: 0.04, thick: 0.015 });
-      }
-      for (const side of [-1, 1]) {
-        for (let i = 0; i < 4; i += 1) {
-          const top = around(side * (0.62 + i * 0.2), 0.1 - i * 0.03, 0.055);
-          curlLock(k, top, { length: 0.46 - i * 0.04, radius: 0.02, turns: 4.6, width: 0.05, thick: 0.017 });
-        }
-        curlLock(k, around(side * 1.15, 0.02, 0.06), { length: 0.4, radius: 0.02, turns: 4.2, width: 0.046, thick: 0.016 });
-      }
-      for (let i = 0; i < 8; i += 1) {
-        const az = Math.PI - 1.15 + (i / 7) * 2.3;
-        curlLock(k, around(az, -0.02 + (i % 3) * 0.03, 0.06), { length: 0.34, radius: 0.02, turns: 3.6, width: 0.044, thick: 0.015 });
-      }
-      headband(k, { v: 0.4, lift: 0.05, width: 0.018, thick: 0.007 });
-    },
-  },
   beretbraid: {
     build(k) {
       longHair(k, { to: -0.64, frontTo: -0.5, wave: 0.008, waves: 2, frame: 1, width: 0.1 });
@@ -2015,7 +1991,8 @@ export function colorHair(mesh, hairColor) {
       color = scratch;
     }
     const lit = light[i] * 0.8;
-    const tone = shade[i];
+    const raw = shade[i];
+    const tone = raw < 1 ? raw ** 1.18 : raw;
     colors[i * 4] = Math.min(1, (color.r + (HIGHLIGHT.r - color.r) * lit) * tone);
     colors[i * 4 + 1] = Math.min(1, (color.g + (HIGHLIGHT.g - color.g) * lit) * tone);
     colors[i * 4 + 2] = Math.min(1, (color.b + (HIGHLIGHT.b - color.b) * lit) * tone);

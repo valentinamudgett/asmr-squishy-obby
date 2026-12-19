@@ -29,7 +29,7 @@ import { defaultHair, necklaceStyle } from "./look.js";
 import { buildCloverNecklace } from "./necklace.js";
 import { outfitFor, paintOverlay, paintPattern, patternKey, POLICE_OUTFIT } from "./outfits.js";
 import { buildFoot, shoeFor } from "./shoes.js";
-import { disposeMaterial, fabricMaterial, furTextures, hairTextures, leatherMaterial, metalMaterial, skinMaterial, tintSkin } from "./surfaces.js";
+import { disposeMaterial, fabricMaterial, furTextures, hairMaterial, leatherMaterial, metalMaterial, skinMaterial, stampFabricGrain, tintHair, tintSkin, weaveBump } from "./surfaces.js";
 
 export { hexToColor3 };
 
@@ -165,17 +165,27 @@ export function buildAvatar(scene) {
 
   const materials = new Map();
   const skin = skinMaterial(scene, "avatarSkin");
+  const weaveFor = (pattern) => {
+    const type = typeof pattern === "object" ? pattern?.type : null;
+    if (type === "denim" || type === "jeans" || type === "ripped" || type === "classicdenim" || type === "classicdenimcuff") return "denim";
+    if (type === "rib" || type === "warmer" || type === "sock") return "rib";
+    return "cotton";
+  };
   const materialFor = (pattern, repeat = 1, kind = "cloth") => {
     if (pattern === "skin") return skin;
     const key = `${patternKey(pattern)}|${repeat}|${kind}`;
     if (materials.has(key)) return materials.get(key);
     const name = `avatarCloth${materials.size}`;
-    const material = kind === "shoe" ? leatherMaterial(scene, name) : fabricMaterial(scene, name);
+    const weave = weaveFor(pattern);
+    const material = kind === "shoe" ? leatherMaterial(scene, name) : fabricMaterial(scene, name, weave);
     if (typeof pattern === "string") {
       material.diffuseColor = hexToColor3(pattern);
     } else {
-      const texture = new DynamicTexture(`avatarTex${materials.size}`, { width: 256, height: 256 }, scene, true);
-      paintPattern(texture.getContext(), 256, pattern);
+      const size = 512;
+      const texture = new DynamicTexture(`avatarTex${materials.size}`, { width: size, height: size }, scene, true);
+      const ctx = texture.getContext();
+      paintPattern(ctx, size, pattern);
+      stampFabricGrain(ctx, size, weave);
       texture.update();
       texture.wrapU = Texture.WRAP_ADDRESSMODE;
       texture.wrapV = Texture.WRAP_ADDRESSMODE;
@@ -275,22 +285,16 @@ export function buildAvatar(scene) {
   face.parent = headNode;
   face.material = faceMat;
 
-  // The hair's own vertex colors tint fine strands with a soft sheen running along them.
-  const strands = hairTextures(scene);
-  const hairMat = new StandardMaterial("avatarHair", scene);
-  hairMat.diffuseColor = Color3.White();
-  hairMat.diffuseTexture = strands.color;
-  hairMat.bumpTexture = strands.bump;
-  hairMat.bumpTexture.level = 0.55;
-  hairMat.specularColor = new Color3(0.24, 0.22, 0.2);
-  hairMat.specularPower = 44;
-  hairMat.backFaceCulling = false;
+  // The hair's own vertex colors tint layered strands with a silky sheen running along them.
+  const hairMat = hairMaterial(scene, "avatarHair");
   // Bows, flowers, beanies, and scrunchies worn with a hair style keep their own vertex colors.
   const hairAccessoryMat = new StandardMaterial("avatarHairAccessory", scene);
   hairAccessoryMat.diffuseColor = Color3.White();
-  hairAccessoryMat.specularColor = new Color3(0.12, 0.12, 0.12);
-  hairAccessoryMat.emissiveColor = new Color3(0.1, 0.1, 0.1);
+  hairAccessoryMat.bumpTexture = weaveBump(scene);
+  hairAccessoryMat.specularColor = new Color3(0.1, 0.1, 0.1);
+  hairAccessoryMat.emissiveColor = new Color3(0.06, 0.06, 0.06);
   hairAccessoryMat.backFaceCulling = false;
+  hairAccessoryMat.twoSidedLighting = true;
   // Hair styles are built the first time this avatar wears them. Each one joins the shadows the head casts.
   const hairStyles = new Map();
   const hairFor = (id) => {
@@ -468,6 +472,7 @@ export function buildAvatar(scene) {
   let danceTime = 0;
   let danceLoop = false;
   let danceBlend = 0;
+  let danceState = null;
   let visualYaw = null;
   let torsoYaw = 0;
   let leanPitch = 0;
@@ -621,6 +626,14 @@ export function buildAvatar(scene) {
   return {
     root,
     parts,
+    /** Where the body comes apart when it falls to bits (collapse.js). Whatever else is on the head is hair or a hat. */
+    joints: {
+      head: headNode,
+      skull: [head, face],
+      arms: arms.map((arm) => arm.pivot),
+      legs: legs.map((leg) => leg.pivot),
+      held: [held.root, blaster.root, leftGrip],
+    },
     get height() {
       return height;
     },
@@ -688,6 +701,7 @@ export function buildAvatar(scene) {
             grow: (y) => 0.01 + 0.1 * smoothstep(from - 0.02, to, y) ** 1.15,
             u: 1,
             v: 0.48,
+            ripple: 0.011,
             doubleSided: true,
           });
         }
@@ -728,6 +742,7 @@ export function buildAvatar(scene) {
       const hairTop = Math.max(HEAD_HALF, hair.mesh.metadata.reach);
       drape(hair.mesh);
       colorHair(hair.mesh, look.hairColor);
+      tintHair(hairMat, look.hairColor);
       bow.position.copyFrom(BOW_DIRECTION).scaleInPlace(hair.mesh.metadata.bowDepth + 0.022).addInPlace(BOW_ORIGIN);
       costumes.apply(look.costume, { hairTop, ...fit });
       const worn = clothes.apply(look.clothes, outfit, {
@@ -775,7 +790,11 @@ export function buildAvatar(scene) {
     },
     /** Plays a dance move by id once, or on repeat with `loop`. An unknown id or "none" stops dancing. */
     dance(id, loop = false) {
-      move = danceById(id);
+      const next = danceById(id);
+      if (next && next !== lastMove && danceState) {
+        danceState.turn = wrapAngle(danceState.turn);
+      }
+      move = next;
       if (move) lastMove = move;
       danceTime = 0;
       danceLoop = loop;
@@ -793,6 +812,10 @@ export function buildAvatar(scene) {
     holdLeft(node) {
       node.parent = leftGrip;
       leftHeld = true;
+    },
+    /** Releases the left-hand hold pose after detaching the held node. */
+    dropLeft() {
+      leftHeld = false;
     },
     dispose() {
       stopFaceImages();
@@ -816,7 +839,11 @@ export function buildAvatar(scene) {
         danceTime += dt;
         if (!danceLoop && danceTime > DANCE_LENGTH) move = null;
       }
-      danceBlend += ((move ? 1 : 0) - danceBlend) * Math.min(1, dt * 8);
+      danceBlend += ((move ? 1 : 0) - danceBlend) * (1 - Math.exp(-dt * 10));
+      if (!move && danceBlend < 0.001) {
+        danceBlend = 0;
+        danceState = null;
+      }
       const turnToCamera = pose.faceAngle === undefined ? 0 : wrapAngle(pose.faceAngle - pose.facing);
       const aimYaw = pose.facing + turnToCamera * danceBlend;
       if (visualYaw === null) visualYaw = aimYaw;
@@ -852,7 +879,7 @@ export function buildAvatar(scene) {
       let stretch = shownStretch;
       const leanTarget = poseAir ? 0.4 : 0.2 * runBlend;
       leanPitch += (leanTarget - leanPitch) * (1 - Math.exp(-dt / LEAN_TAU));
-      body.position.y = Math.abs(Math.sin(phase)) * (0.04 + 0.05 * runBlend) * walkBlend;
+      body.position.set(0, Math.abs(Math.sin(phase)) * (0.04 + 0.05 * runBlend) * walkBlend, 0);
       body.rotation.set(leanPitch, torsoYaw, 0);
       headNode.rotation.set(-0.12 * runBlend, 0, Math.sin(phase * 0.5) * 0.04 * walkBlend);
       const flying = Boolean(pose.flying);
@@ -863,15 +890,24 @@ export function buildAvatar(scene) {
         node.rotation.z += (z - node.rotation.z) * amount;
       };
 
-      // Angel flight: arms out like wings, body tipped into the glide, legs trailing.
+      // Flight: wings flap with arms out; on the magic carpet you stand upright and surf.
       flyBlend += ((flying ? 1 : 0) - flyBlend) * Math.min(1, dt * 8);
       if (flyBlend > 0.001) {
-        const beat = Math.sin(pose.time * 24) * 0.25;
-        toward(arms[0].pivot, -0.25, 0, -1.35 - beat, flyBlend);
-        toward(arms[1].pivot, -0.25, 0, 1.35 + beat, flyBlend);
-        toward(legs[0].pivot, 0.35, 0, 0, flyBlend);
-        toward(legs[1].pivot, 0.25, 0, 0, flyBlend);
-        body.rotation.x += (0.35 - body.rotation.x) * flyBlend;
+        if (costumes.worn === "carpet") {
+          const sway = Math.sin(pose.time * 4) * 0.08;
+          toward(arms[0].pivot, 0, 0, -0.75 + sway, flyBlend);
+          toward(arms[1].pivot, 0, 0, 0.75 + sway, flyBlend);
+          toward(legs[0].pivot, 0.08, 0, -0.08, flyBlend);
+          toward(legs[1].pivot, -0.08, 0, 0.08, flyBlend);
+          body.rotation.x += (0.12 - body.rotation.x) * flyBlend;
+        } else {
+          const beat = Math.sin(pose.time * 24) * 0.25;
+          toward(arms[0].pivot, -0.25, 0, -1.35 - beat, flyBlend);
+          toward(arms[1].pivot, -0.25, 0, 1.35 + beat, flyBlend);
+          toward(legs[0].pivot, 0.35, 0, 0, flyBlend);
+          toward(legs[1].pivot, 0.25, 0, 0, flyBlend);
+          body.rotation.x += (0.35 - body.rotation.x) * flyBlend;
+        }
       }
 
       // Zipline: both hands up on the handle, legs dangling.
@@ -884,18 +920,61 @@ export function buildAvatar(scene) {
       }
 
       if (danceBlend > 0.001 && lastMove) {
-        const step = lastMove.pose(danceTime);
+        const raw = lastMove.pose(danceTime);
+        const knees = raw.knees ?? [0, 0];
+        const pitch = raw.pitch ?? 0;
+        const shift = raw.shift ?? 0;
+        if (!danceState) {
+          danceState = {
+            arms: raw.arms.map((v) => [...v]),
+            legs: raw.legs.map((v) => [...v]),
+            knees: [...knees],
+            head: [...raw.head],
+            hop: raw.hop,
+            turn: raw.turn,
+            lean: raw.lean,
+            pitch,
+            shift,
+            squash: raw.squash,
+          };
+        } else {
+          const damp = dt > 0 ? 1 - Math.exp(-dt * (raw.smooth ?? 16)) : 1;
+          const easeVec = (cur, dst) => {
+            cur[0] += (dst[0] - cur[0]) * damp;
+            cur[1] += (dst[1] - cur[1]) * damp;
+            cur[2] += (dst[2] - cur[2]) * damp;
+          };
+          easeVec(danceState.arms[0], raw.arms[0]);
+          easeVec(danceState.arms[1], raw.arms[1]);
+          easeVec(danceState.legs[0], raw.legs[0]);
+          easeVec(danceState.legs[1], raw.legs[1]);
+          danceState.knees[0] += (knees[0] - danceState.knees[0]) * damp;
+          danceState.knees[1] += (knees[1] - danceState.knees[1]) * damp;
+          easeVec(danceState.head, raw.head);
+          danceState.hop += (raw.hop - danceState.hop) * damp;
+          danceState.turn += (raw.turn - danceState.turn) * damp;
+          danceState.lean += (raw.lean - danceState.lean) * damp;
+          danceState.pitch += (pitch - danceState.pitch) * damp;
+          danceState.shift += (shift - danceState.shift) * damp;
+          danceState.squash += (raw.squash - danceState.squash) * damp;
+        }
+        const step = danceState;
         const mix = (node, target) => {
           node.rotation.x += (target[0] - node.rotation.x) * danceBlend;
           node.rotation.y += (target[1] - node.rotation.y) * danceBlend;
           node.rotation.z += (target[2] - node.rotation.z) * danceBlend;
         };
         arms.forEach((arm, index) => mix(arm.pivot, step.arms[index]));
-        legs.forEach((leg, index) => mix(leg.pivot, step.legs[index]));
+        legs.forEach((leg, index) => {
+          mix(leg.pivot, step.legs[index]);
+          if (leg.bend) leg.bend.rotation.x += (step.knees[index] - leg.bend.rotation.x) * danceBlend;
+        });
         mix(headNode, step.head);
+        body.position.x += step.shift * danceBlend;
         body.position.y += step.hop * danceBlend;
-        body.rotation.y = step.turn * danceBlend;
-        body.rotation.z = step.lean * danceBlend;
+        body.rotation.x += (step.pitch - body.rotation.x) * danceBlend;
+        body.rotation.y += (step.turn - body.rotation.y) * danceBlend;
+        body.rotation.z += (step.lean - body.rotation.z) * danceBlend;
         stretch += step.squash * danceBlend;
       }
 
@@ -1017,6 +1096,9 @@ export function buildAvatar(scene) {
 
       // Coaster seat: hips down, knees up, hands on the lap. Snaps off when the ride ends (not the zipline hang).
       const sitting = Boolean(pose.sitting);
+      const sleeping = Boolean(pose.sleeping);
+      const showering = Boolean(pose.showering);
+      const exercise = pose.exercise ?? null;
       if (sitting) {
         body.position.y = -sitDrop;
         body.rotation.set(-0.05, 0, 0);
@@ -1025,11 +1107,97 @@ export function buildAvatar(scene) {
         legs[1].pivot.rotation.set(-1.75, 0, 0.1);
         legs[0].bend.rotation.set(1.6, 0, 0);
         legs[1].bend.rotation.set(1.6, 0, 0);
-        arms[0].pivot.rotation.set(-0.7, 0.1, 0.32);
+        if (!leftHeld) arms[0].pivot.rotation.set(-0.7, 0.1, 0.32);
         arms[1].pivot.rotation.set(-0.7, -0.1, -0.32);
         skirt.rotation.x = 0.22;
       } else {
         skirt.rotation.x = 0;
+      }
+
+      if (sleeping || exercise === "bench") {
+        // Lie on the back: local +y (head) tips toward -z (headboard), face (+z) looks up.
+        rig.rotation.set(-Math.PI / 2, 0, 0);
+        rig.position.set(0, 0.16, 0.35);
+        body.position.y = Math.sin(pose.time * 1.8) * 0.012;
+        body.rotation.set(0, 0, 0);
+        headNode.rotation.set(0, 0, sleeping ? 0.12 : 0);
+        legs[0].pivot.rotation.set(0, 0, -0.06);
+        legs[1].pivot.rotation.set(0, 0, 0.06);
+        legs[0].bend.rotation.set(0.05, 0, 0);
+        legs[1].bend.rotation.set(0.05, 0, 0);
+        if (exercise === "bench") {
+          const press = (Math.sin(pose.time * 4.2) + 1) * 0.5;
+          arms[0].pivot.rotation.set(-1.55, 0, -0.55 + press * 0.4);
+          arms[1].pivot.rotation.set(-1.55, 0, 0.55 - press * 0.4);
+          body.position.y = press * 0.025;
+        } else {
+          if (!leftHeld) arms[0].pivot.rotation.set(0.05, 0, -0.25);
+          arms[1].pivot.rotation.set(0.05, 0, 0.25);
+        }
+      } else if (showering) {
+        const w = pose.time * 5.2;
+        body.rotation.set(0.04, Math.sin(w * 0.35) * 0.12, Math.sin(w * 0.5) * 0.04);
+        headNode.rotation.set(-0.18 + Math.sin(w * 0.5) * 0.06, Math.sin(w * 0.4) * 0.1, 0);
+        if (!leftHeld) arms[0].pivot.rotation.set(-2.35 + Math.sin(w) * 0.25, 0.35, -0.35);
+        arms[1].pivot.rotation.set(-2.35 - Math.sin(w) * 0.25, -0.35, 0.35);
+      } else if (exercise === "bike") {
+        const p = pose.time * 7.5;
+        body.rotation.x = 0.18;
+        legs[0].pivot.rotation.set(-1.05 - 0.38 * Math.sin(p), 0, -0.06);
+        legs[1].pivot.rotation.set(-1.05 - 0.38 * Math.sin(p + Math.PI), 0, 0.06);
+        legs[0].bend.rotation.set(0.95 + 0.45 * Math.cos(p - 0.6), 0, 0);
+        legs[1].bend.rotation.set(0.95 + 0.45 * Math.cos(p + Math.PI - 0.6), 0, 0);
+        if (!leftHeld) arms[0].pivot.rotation.set(-1.2, -0.1, -0.22);
+        arms[1].pivot.rotation.set(-1.2, 0.1, 0.22);
+      } else if (exercise === "elliptical") {
+        const p = pose.time * 6.5;
+        const swing = Math.sin(p) * 0.55;
+        body.position.y = Math.abs(Math.sin(p)) * 0.05;
+        body.rotation.x = 0.08;
+        legs[0].pivot.rotation.set(swing, 0, -0.06);
+        legs[1].pivot.rotation.set(-swing, 0, 0.06);
+        legs[0].bend.rotation.set(Math.max(0, -swing) * 0.6, 0, 0);
+        legs[1].bend.rotation.set(Math.max(0, swing) * 0.6, 0, 0);
+        if (!leftHeld) arms[0].pivot.rotation.set(-1.1 - swing * 0.85, 0, -0.18);
+        arms[1].pivot.rotation.set(-1.1 + swing * 0.85, 0, 0.18);
+      } else if (exercise === "weights") {
+        const p = pose.time * 4.8;
+        const curlL = (Math.sin(p) + 1) * 0.5;
+        const curlR = (Math.sin(p + Math.PI) + 1) * 0.5;
+        body.rotation.x = 0.03;
+        if (!leftHeld) arms[0].pivot.rotation.set(-0.2 - curlL * 1.45, 0, -0.22);
+        arms[1].pivot.rotation.set(-0.2 - curlR * 1.45, 0, 0.22);
+      } else if (exercise === "squat") {
+        const s = (Math.sin(pose.time * 3.8) + 1) * 0.5;
+        body.position.y = -s * 0.28;
+        body.rotation.x = s * 0.28;
+        legs[0].pivot.rotation.set(-s * 1.15, 0, -0.12);
+        legs[1].pivot.rotation.set(-s * 1.15, 0, 0.12);
+        legs[0].bend.rotation.set(s * 1.35, 0, 0);
+        legs[1].bend.rotation.set(s * 1.35, 0, 0);
+        if (!leftHeld) arms[0].pivot.rotation.set(-s * 1.4, 0, -0.25);
+        arms[1].pivot.rotation.set(-s * 1.4, 0, 0.25);
+      } else if (exercise === "bag") {
+        const p = pose.time * 7.0;
+        const jabL = Math.max(0, Math.sin(p));
+        const jabR = Math.max(0, Math.sin(p + Math.PI));
+        body.rotation.set(0.08, (jabR - jabL) * 0.28, 0);
+        legs[0].pivot.rotation.set(-0.22, 0, -0.12);
+        legs[1].pivot.rotation.set(0.18, 0, 0.12);
+        if (!leftHeld) arms[0].pivot.rotation.set(-1.05 - jabL * 0.55, 0.2, -0.25);
+        arms[1].pivot.rotation.set(-1.05 - jabR * 0.55, -0.2, 0.25);
+      } else if (exercise === "stretch") {
+        const p = pose.time * 2.8;
+        const sway = Math.sin(p) * 0.26;
+        body.rotation.set(0, 0, sway);
+        headNode.rotation.set(-0.1, 0, sway * 0.5);
+        if (!leftHeld) arms[0].pivot.rotation.set(-2.75, 0, -0.25 + sway * 0.4);
+        arms[1].pivot.rotation.set(-2.75, 0, 0.25 + sway * 0.4);
+      } else if (exercise === "ball") {
+        const b = Math.abs(Math.sin(pose.time * 5.2)) * 0.08;
+        body.position.y = -sitDrop + b;
+        if (!leftHeld) arms[0].pivot.rotation.set(-0.5 - b * 3, 0, -0.35);
+        arms[1].pivot.rotation.set(-0.5 - b * 3, 0, 0.35);
       }
 
       body.scaling.set(1 - stretch * 0.5, 1 + stretch, 1 - stretch * 0.5);
@@ -1095,7 +1263,7 @@ function sectionAt(sections, y) {
  * out by `grow(y)`. `u` and `v` set how many texture tiles go round and per unit of height.
  */
 function loft(mesh, sections, options) {
-  const { from, to, rows: count, theta = Math.PI, columns = 40, grow = () => 0, u = 1, v = 1, clampBelow = -Infinity, doubleSided = false } = options;
+  const { from, to, rows: count, theta = Math.PI, columns = 40, grow = () => 0, u = 1, v = 1, ripple = 0, clampBelow = -Infinity, doubleSided = false } = options;
   const heights = from === undefined ? sections.map((s) => s.y) : Array.from({ length: count + 1 }, (_, j) => from + ((to - from) * j) / count);
   const base = heights[0];
   const positions = [];
@@ -1103,17 +1271,20 @@ function loft(mesh, sections, options) {
   const indices = [];
   const square = 2 / SECTION;
   const partial = theta < Math.PI;
+  const span = Math.max(1e-4, Math.abs(heights[heights.length - 1] - base));
   for (const [j, y] of heights.entries()) {
     const at = from === undefined ? sections[j] : sectionAt(sections, Math.max(y, clampBelow));
     const g = at.w > 0 ? grow(y) : 0;
+    const drop = ripple ? (Math.abs(y - base) / span) ** 1.35 * ripple : 0;
     for (let i = 0; i <= columns; i += 1) {
       // Round from the back, out past +x, across the front, and back by -x, so prints read the right way.
       const share = i / columns;
       const angle = partial ? theta - 2 * theta * share : Math.PI - 2 * Math.PI * share;
       const s = Math.sin(angle);
       const c = Math.cos(angle);
-      const depth = (c >= 0 ? at.f : at.b) + g;
-      positions.push((at.w + g) * signPow(s, square), y, depth * signPow(c, square));
+      const fold = drop ? (Math.sin(angle * 8) * 0.7 + Math.sin(angle * 13 + 0.6) * 0.3) * drop : 0;
+      const depth = (c >= 0 ? at.f : at.b) + g + fold;
+      positions.push((at.w + g + fold) * signPow(s, square), y, depth * signPow(c, square));
       uvs.push(share * u, partial ? (y - base) / (heights[heights.length - 1] - base) : Math.abs(y - base) / v);
     }
   }

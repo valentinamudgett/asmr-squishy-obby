@@ -215,7 +215,7 @@ export const READY_PRICES = {
   butterfly: 5,
   track: 5,
   frill: 6,
-  angel: 5,
+  angel: 75,
   pleats: 4,
   stripe: 4,
   cloud: 5,

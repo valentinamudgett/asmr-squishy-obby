@@ -182,6 +182,10 @@ export function createCoaster(scene) {
     white: plainMaterial(scene, "coaster-white", "#fffafc", 0.2),
   };
 
+  // The yard is a long way from the course. Keep its pieces asleep until you ride over.
+  const yardRoot = new TransformNode("coaster-yard-root", scene);
+  yardRoot.setEnabled(false);
+
   const cart = new TransformNode("coaster-cart", scene);
   let cartLook = dressCart(scene, cart, upgrades.cart, mats);
   let points = [];
@@ -468,6 +472,8 @@ export function createCoaster(scene) {
     }
   }
 
+  parkCoasterYard(scene, yardRoot, false);
+
   return {
     get active() {
       return active;
@@ -626,8 +632,13 @@ export function createCoaster(scene) {
     spawn() {
       return stand(0, -2, 0);
     },
+    /** Pulls any new yard pieces under the yard root and shows them only while you are there. */
+    syncYard() {
+      parkCoasterYard(scene, yardRoot, active);
+    },
     enter() {
       active = true;
+      parkCoasterYard(scene, yardRoot, true);
       here = true;
       riding = false;
       travel = 0;
@@ -638,6 +649,7 @@ export function createCoaster(scene) {
     },
     leave() {
       active = false;
+      parkCoasterYard(scene, yardRoot, false);
       here = false;
       riding = false;
       travel = 0;
@@ -3160,6 +3172,19 @@ function clearGate(pad) {
   pad.coasterGate = null;
   for (const mesh of kit.meshes) mesh.dispose(false, false);
   for (const item of kit.owned) item.dispose();
+}
+
+/** Parents loose coaster yard pieces so the yard can sleep while you are on the course. */
+function parkCoasterYard(scene, root, on) {
+  for (const node of [...scene.transformNodes, ...scene.meshes]) {
+    if (node === root || node.parent) continue;
+    const name = node.name || "";
+    if (!name.startsWith("coaster")) continue;
+    // Custom yard skies stay on their own root: the tower climb can show them too.
+    if (name === "coaster-sky" || name.startsWith("coaster-sky")) continue;
+    node.setParent(root);
+  }
+  root.setEnabled(on);
 }
 
 function coinGlyph() {

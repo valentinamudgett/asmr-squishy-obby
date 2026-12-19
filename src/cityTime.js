@@ -404,27 +404,48 @@ function mountWorld(host, city, graphics, chosen, hud) {
   }
 
   // Hide the course skyline without disabling its root: that root rebuilds the shared sky if turned off.
+  // Instanced buildings share their source mesh, and setting visibility on the instance only logs a warning.
+  let backdropHidden = false;
+  let hiddenInstances = null;
   function hideBackdrop() {
     scene.getNodeByName("mountains")?.setEnabled(false);
     scene.getNodeByName("rainbowRoot")?.setEnabled(false);
-    if (!hiddenBackdrop) {
-      const citiesRoot = scene.getTransformNodeByName("cities");
-      hiddenBackdrop = [];
-      if (citiesRoot) {
-        for (const mesh of citiesRoot.getChildMeshes()) {
-          if (mesh.visibility > 0) hiddenBackdrop.push([mesh, mesh.visibility]);
+    if (backdropHidden) return;
+    const citiesRoot = scene.getTransformNodeByName("cities");
+    hiddenBackdrop = [];
+    hiddenInstances = [];
+    if (citiesRoot) {
+      for (const mesh of citiesRoot.getChildMeshes()) {
+        if (mesh.getClassName?.() === "InstancedMesh") {
+          if (mesh.isEnabled(false)) {
+            hiddenInstances.push(mesh);
+            mesh.setEnabled(false);
+          }
+          continue;
         }
+        if (mesh.visibility > 0) hiddenBackdrop.push([mesh, mesh.visibility]);
       }
     }
     for (const [mesh] of hiddenBackdrop) mesh.visibility = 0;
+    backdropHidden = true;
   }
 
   function showBackdrop() {
     scene.getNodeByName("mountains")?.setEnabled(true);
     scene.getNodeByName("rainbowRoot")?.setEnabled(true);
-    if (!hiddenBackdrop) return;
+    if (hiddenInstances) {
+      for (const mesh of hiddenInstances) {
+        if (!mesh.isDisposed()) mesh.setEnabled(true);
+      }
+      hiddenInstances = null;
+    }
+    if (!hiddenBackdrop) {
+      backdropHidden = false;
+      return;
+    }
     for (const [mesh, visibility] of hiddenBackdrop) mesh.visibility = visibility;
     hiddenBackdrop = null;
+    backdropHidden = false;
   }
 
   function syncWindows(night) {
@@ -546,13 +567,15 @@ function buildLamps(scene, host) {
   poolMat.zOffset = -2;
   poolMat.backFaceCulling = false;
 
-  const along = [-112.5, -37.5, 37.5, 112.5];
+  const along = [-187.5, -112.5, -37.5, 37.5, 112.5, 187.5];
   const side = 8.6;
-  for (const s of along) {
-    add(s, side);
-    add(s, -side);
-    addAt(side, s);
-    addAt(-side, s);
+  for (const road of [-150, 0, 150]) {
+    for (const s of along) {
+      add(s, road + side);
+      add(s, road - side);
+      addAt(road + side, s);
+      addAt(road - side, s);
+    }
   }
 
   const poleMesh = Mesh.MergeMeshes(poles, true, true);

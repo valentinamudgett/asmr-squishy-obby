@@ -331,6 +331,43 @@ export async function createAudio() {
         });
         return;
       }
+      if (kind === "flush") {
+        const now = ctx.currentTime;
+        const length = 1.1;
+        const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * length), ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
+        const noise = ctx.createBufferSource();
+        noise.buffer = buffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.setValueAtTime(900, now);
+        filter.frequency.exponentialRampToValueAtTime(280, now + length);
+        filter.Q.value = 1.6;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.14, now + 0.12);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + length);
+        noise.connect(filter).connect(gain).connect(ctx.destination);
+        noise.start(now);
+        noise.stop(now + length);
+        return;
+      }
+      if (kind === "pop") {
+        const now = ctx.currentTime;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        gain.connect(ctx.destination);
+        const tone = ctx.createOscillator();
+        tone.type = "sine";
+        tone.frequency.setValueAtTime(360, now);
+        tone.frequency.exponentialRampToValueAtTime(680, now + 0.08);
+        tone.connect(gain);
+        tone.start(now);
+        tone.stop(now + 0.09);
+        return;
+      }
       if (kind === "clank") {
         const now = ctx.currentTime;
         const gain = ctx.createGain();

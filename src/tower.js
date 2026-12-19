@@ -168,6 +168,11 @@ export function createTower(scene, graphics) {
   const wings = createTowerWings(scene, wingRoot);
   paintWings();
 
+  // The climb sits far from the obby, but its thousands of pieces still cost a frame unless they
+  // are switched off until you actually go there.
+  const placesRoot = new TransformNode("tower-places", scene);
+  placesRoot.setEnabled(false);
+
   const rung = MeshBuilder.CreateBox("tower-rung", { width: 1.35, height: 0.1, depth: 0.16 }, scene);
   rung.material = mats.gold;
   rung.isVisible = false;
@@ -175,6 +180,7 @@ export function createTower(scene, graphics) {
   rung.position.set(BASE_OX, OY + PLAZA_TOP, OZ);
 
   PLACES.forEach((spec, index) => buildPlace(scene, mats, rung, spec, originOf(index)));
+  const placeRoots = groupTowerPlaces(scene);
 
   const keeper = buildKeeper(scene, graphics);
 
@@ -352,6 +358,8 @@ export function createTower(scene, graphics) {
     }
   }
 
+  parkTowerPlaces(scene, placesRoot, false);
+
   return {
     get active() {
       return active;
@@ -404,6 +412,8 @@ export function createTower(scene, graphics) {
       active = true;
       claimedTop = false;
       autoClimb = false;
+      parkTowerPlaces(scene, placesRoot, true);
+      showTowerPlace(placeRoots, placeId);
       return this.spawn();
     },
     leave() {
@@ -414,6 +424,7 @@ export function createTower(scene, graphics) {
       grabLock = 0;
       wingRoot.setEnabled(false);
       keeper.show(false);
+      parkTowerPlaces(scene, placesRoot, false);
     },
     /**
      * Buys the next pair, which is `index` in WINGS. Spends tower coins only.
@@ -458,6 +469,7 @@ export function createTower(scene, graphics) {
     travel(id) {
       if (!owned.has(id)) return null;
       placeId = id;
+      showTowerPlace(placeRoots, placeId);
       climbing = false;
       claimedTop = false;
       grabLock = 0.4;
@@ -639,6 +651,38 @@ export function bindTowerShop(tower, { blip, onDone }) {
     show,
     close,
   };
+}
+
+/** Each tower is thousands of pieces. Keep them under one root so only the place you are on stays awake. */
+function groupTowerPlaces(scene) {
+  return PLACES.map((spec, index) => {
+    const origin = originOf(index);
+    const root = new TransformNode(`tower-place-${spec.id}`, scene);
+    root.position.set(origin.x, origin.y, origin.z);
+    for (const node of [...scene.meshes, ...scene.transformNodes]) {
+      if (node === root || node.parent) continue;
+      const name = node.name || "";
+      if (!name.startsWith("tower-") || name.startsWith("tower-place-")) continue;
+      const x = node.getAbsolutePosition().x;
+      if (Math.abs(x - origin.x) > SPAN / 2) continue;
+      node.setParent(root);
+    }
+    return root;
+  });
+}
+
+function showTowerPlace(roots, id) {
+  for (const root of roots) root.setEnabled(root.name === `tower-place-${id}`);
+}
+
+/** Parents loose tower pieces under one root so the whole climb can sleep while you are elsewhere. */
+function parkTowerPlaces(scene, root, on) {
+  for (const node of [...scene.transformNodes, ...scene.meshes]) {
+    if (node === root || node.parent) continue;
+    const name = node.name || "";
+    if (name.startsWith("tower-")) node.setParent(root);
+  }
+  root.setEnabled(on);
 }
 
 function originOf(index) {

@@ -18,6 +18,7 @@ import havokWasmUrl from "@babylonjs/havok/lib/esm/HavokPhysics.wasm?url";
 import { createAudio } from "./audio.js";
 import { createLavaPop } from "./boom.js";
 import { createBots } from "./bot.js";
+import { bindTrolls } from "./botTroll.js";
 import { awardLevelCoin, createCoinPop, earnCoins, grantCoasterPurse, LEVEL_COINS, loadCoins, spendCoins } from "./coins.js";
 import { bindCoasterShop, COASTER_LEVEL, createCoaster, RIDE_PAY } from "./coaster.js";
 import { bindTowerPlaces, bindTowerShop, createTower, PLACES } from "./tower.js";
@@ -34,10 +35,10 @@ import { bindCoasterUpgrades } from "./coasterUpgrades.js";
 import { bindCoasterSky } from "./coasterSky.js";
 import { buildAvatar, createPreview } from "./avatar.js";
 import { CLOTHES, clothesById, CLOTHES_SLOTS, defaultClothes, drawClothesPicture } from "./clothes.js";
-import { COSTUMES, costumeById } from "./costumes.js";
+import { COSTUMES, costumeById, flightFor } from "./costumes.js";
 import { createCourse, LAVA_Y, PADS_PER_LEVEL } from "./course.js";
 import { BOSS_LEVEL, createEscape, KILLER_LEVEL, LAVA_LEVEL, SODA_PRICE, SODA_SPEED, VENDING_LEVEL } from "./escape.js";
-import { drawFace, faceImageReady, FACES, onFaceImageLoad } from "./faces.js";
+import { CUSTOM_FACE, drawFace, EYE_COLORS, FACE_PARTS, faceImageReady, FACES, onFaceImageLoad } from "./faces.js";
 import { BUBBLE_LIFT, createBubble } from "./figure.js";
 import { DANCES } from "./dances.js";
 import { createGuideArrow } from "./guide.js";
@@ -265,6 +266,22 @@ async function bootGame() {
   const engine = await createEngine(canvas);
   fit(engine);
   const scene = new Scene(engine);
+  scene.skipPointerMovePicking = true;
+  scene.skipPointerDownPicking = true;
+  scene.skipPointerUpPicking = true;
+  scene.collisionsEnabled = false;
+  // Babylon still walks children of a hidden parent every frame. Skip those so the city,
+  // tower, and coaster yard do not tax the climb while they are switched off.
+  const meshCandidates = { data: [], length: 0 };
+  scene.getActiveMeshCandidates = () => {
+    const data = meshCandidates.data;
+    let count = 0;
+    for (const mesh of scene.meshes) {
+      if (mesh.isEnabled(true)) data[count++] = mesh;
+    }
+    meshCandidates.length = count;
+    return meshCandidates;
+  };
   bootProgress.set(0.1);
   scene.clearColor = new Color4(0.35, 0.12, 0.14, 1);
   scene.fogMode = Scene.FOGMODE_LINEAR;
@@ -374,7 +391,13 @@ async function bootGame() {
     },
     onFly: (on) => {
       if (!on) return;
-      showToast(t("toast.angelFlight"));
+      const key =
+        look.costume === "carpet"
+          ? "toast.carpetFlight"
+          : look.costume === "bat"
+            ? "toast.batFlight"
+            : "toast.angelFlight";
+      showToast(t(key));
       toastTimer = 1.6;
       nextToast = null;
     },
@@ -388,7 +411,7 @@ async function bootGame() {
       nextToast = t("toast.citySwimKeys");
     },
   }, course.start.heading ?? 0);
-  player.setAngelFlight(look.costume === "angel");
+  player.setFlight(flightFor(look.costume));
   audio.attachListener(player.camera);
   graphics = createGraphics(scene, player.camera, world);
   for (const mesh of avatar.parts) graphics.shadow.addShadowCaster(mesh, true);
@@ -408,6 +431,7 @@ async function bootGame() {
   for (const pad of course.pads) coaster.mark(pad);
   const shopkeepers = createShopkeepers(scene, graphics, coaster);
   const riders = createCoasterRiders(scene, graphics, coaster);
+  coaster.syncYard();
   const yardShop = bindCoasterShop(coaster, {
     coins,
     blip: (kind) => audio.blip(kind),
@@ -435,6 +459,7 @@ async function bootGame() {
     coins,
     blip: (kind) => audio.blip(kind),
   });
+  coaster.syncYard();
   const wingShop = bindTowerShop(tower, {
     blip: (kind) => audio.blip(kind),
     onDone: (text) => {
@@ -459,7 +484,7 @@ async function bootGame() {
       nextToast = null;
     },
   });
-  const city = createCity(scene, { coins, graphics, quality: () => look.quality });
+  const city = createCity(scene, { coins, graphics, quality: () => look.quality, avatar });
   const cityUi = bindCity(city, {
     coins,
     blip: (kind) => audio.blip(kind),
@@ -604,7 +629,7 @@ async function bootGame() {
     (song) => audio.setCourseSong(song),
     () => {
       online.setProfile(window.__obbyPreferences?.name ?? "", look);
-      player.setAngelFlight(look.costume === "angel");
+      player.setFlight(flightFor(look.costume));
       escape.setPolice(look.police);
       bots.setPolice(look.police);
       if (prisoner) wearPrisoner(true);
@@ -640,6 +665,42 @@ async function bootGame() {
   bindTouch(player);
   const shooting = bindShoot();
   social = bindSocial({ online, bots, ui, notify, onSay: (text) => selfBubble.say(text) });
+  const trolls = bindTrolls(scene, {
+    course,
+    bots,
+    online,
+    social,
+    coins,
+    audio,
+    onCoins: showCoins,
+    notify,
+    canTroll: () => !escape.active && !coaster.active && !tower.active && !city.active,
+    menuOpen: () => ui.startOpen || ui.settingsOpen,
+    // Trolls on you only land out on the obby, never in a menu, a fade, a fall, a close-up, or a checkpoint dance.
+    self: {
+      ready: () =>
+        !ui.startOpen && !ui.settingsOpen && !escape.active && !coaster.active && !tower.active && !city.active &&
+        !gameOver && !closeUp && !pop.active && !plunge && lockIn <= 0 && coasterLock <= 0 && !avatar.dancing,
+      // Standing on an easy pad: nothing springy, moving, or spinning on it. Bots leave you alone anywhere else.
+      steady: () => {
+        if (airTime > 0) return false;
+        const pad = course.findPad(selfFoot);
+        return Boolean(pad && isSafe(pad) && !pad.motion);
+      },
+      checkpoint: () => checkpointPad.index,
+      foot: () => selfFoot,
+      knock: (x, y, z, seconds) => player.knock(x, y, z, seconds),
+      avatar,
+      // Back on your checkpoint once you've fallen to bits, the way a fall puts you back.
+      respawn: () => {
+        if (pop.active || plunge) return;
+        lastSafePad = checkpointPad;
+        sendHome(checkpointPad);
+        showLevel(checkpointPad.level);
+        fallLock = 0.6;
+      },
+    },
+  });
 
   let fallLock = 0;
   let toastTimer = 0;
@@ -932,7 +993,7 @@ async function bootGame() {
         toastTimer = 2.2;
         nextToast = done.next ?? null;
       }
-      if (done) audio.blip("clank");
+      if (done) audio.blip(done.sound ?? "clank");
       return;
     }
     if (tower.active) {
@@ -970,13 +1031,24 @@ async function bootGame() {
     else escape.act();
   }
   window.addEventListener("keydown", (event) => {
-    if (event.code === "KeyE" && !(event.target instanceof HTMLInputElement) && !ui.settingsOpen && !ui.startOpen) doAction();
+    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+    if (event.code === "KeyE" && !typing && !ui.settingsOpen && !ui.startOpen) doAction();
+    if (event.code === "KeyG" && !typing && !ui.settingsOpen && !ui.startOpen && city.active) {
+      const done = city.dropHeld();
+      if (done?.toast) {
+        showToast(done.toast);
+        toastTimer = 1.8;
+        nextToast = null;
+      }
+      if (done) audio.blip(done.sound ?? "pop");
+    }
   });
   actionButton.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     doAction();
   });
   let actionShown = null;
+  let actionItemShown = null;
   let sodaShown = false;
   let keyShown = false;
   let nabShown = false;
@@ -1027,6 +1099,30 @@ async function bootGame() {
     preview.resize();
   });
 
+  let parkedCourse = null;
+  function parkCourse(away) {
+    if (away) {
+      if (parkedCourse) return;
+      parkedCourse = [];
+      const hide = (mesh) => {
+        if (!mesh || mesh.isDisposed() || !mesh.isEnabled()) return;
+        parkedCourse.push(mesh);
+        mesh.setEnabled(false);
+      };
+      for (const pad of course.pads) {
+        hide(pad.mesh);
+        for (const hazard of pad.hazards) for (const mesh of hazard.meshes) hide(mesh);
+      }
+      for (const flight of course.flights) for (const mesh of flight.meshes) hide(mesh);
+      return;
+    }
+    if (!parkedCourse) return;
+    for (const mesh of parkedCourse) {
+      if (!mesh.isDisposed()) mesh.setEnabled(true);
+    }
+    parkedCourse = null;
+  }
+
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 1 / 30);
     if (dt <= 0) {
@@ -1047,7 +1143,7 @@ async function bootGame() {
       coasterLock -= dt;
       if (coasterLock <= 0) finishCoasterFade();
     }
-    const allowInput = !gameOver && !ui.settingsOpen && !ui.startOpen && !yardShop.open && !yardUpgrades.open && !yardBots.open && !wingShop.open && !cityUi.open && !cityWarp.blocking && !avatar.dancing && !pop.active && lockIn <= 0 && coasterLock <= 0 && !closeUp;
+    const allowInput = !gameOver && !ui.settingsOpen && !ui.startOpen && !yardShop.open && !yardUpgrades.open && !yardBots.open && !wingShop.open && !cityUi.open && !cityWarp.blocking && !avatar.dancing && !pop.active && lockIn <= 0 && coasterLock <= 0 && !closeUp && !trolls.holding;
     // On the prison zipline you hang from the handle: no steering until it lets go.
     // On your coaster the car carries you out along the track, then lets you off at the end.
     const holdRide = ui.settingsOpen || ui.startOpen || yardShop.open || yardUpgrades.open || yardBots.open || wingShop.open || cityUi.open || cityWarp.blocking;
@@ -1078,12 +1174,17 @@ async function bootGame() {
     // In the prison the course keeps itself around the gate checkpoint.
     const inEscape = escape.active;
     const parked = inEscape || coaster.active || tower.active || city.active;
-    // Moving pads and hazards run on the wall clock, so online players see them in step.
-    course.update(courseClock(day), dt, {
-      standing: parked ? null : standing,
-      position: parked ? checkpointPad.mesh.position : frame.position,
-      keepFrom: checkpointPad.index,
-    });
+    // The climb sits far from the city, tower, and coaster, but its pads still get walked every frame.
+    parkCourse(parked);
+    // Moving pads and hazards run on the wall clock, so online players see them in step
+    // and we can skip stepping them while in another area.
+    if (!parked) {
+      course.update(courseClock(day), dt, {
+        standing,
+        position: frame.position,
+        keepFrom: checkpointPad.index,
+      });
+    }
     const here = frame.pad ?? lastSafePad;
     hereIndex = !inEscape && Number.isFinite(here.index) ? here.index : lastSafePad.index;
     const drop = plunge ? plunge.fromY - frame.position.y : 0;
@@ -1131,13 +1232,16 @@ async function bootGame() {
       climbing: frame.climbing || 0,
       swimSpeed: frame.speed,
       sitting: Boolean(coasterRide?.sitting || cityRide?.sitting),
+      sleeping: Boolean(cityRide?.sleeping),
+      showering: Boolean(cityRide?.showering),
+      exercise: cityRide?.exercise ?? null,
       // Input, not speed: a moving pad or a landing slide carries the body without any steps.
-      moving: coasterRide || liftRide || cityRide ? false : frame.walking,
-      stride: frame.onStair ? STAIR_RUN : frame.sprinting ? 1.2 : 1,
-      running: Boolean(frame.onStair || frame.sprinting),
+      moving: cityRide?.moving ? true : coasterRide || liftRide || cityRide ? false : frame.walking,
+      stride: cityRide?.stride ?? (frame.onStair ? STAIR_RUN : frame.sprinting ? 1.2 : 1),
+      running: cityRide?.running ? true : Boolean(frame.onStair || frame.sprinting),
       time: clock,
     });
-    player.lookFromHead(avatar.eye(eye));
+    if (player.lookingFromHead) player.lookFromHead(avatar.eye(eye));
     if (player.inHead || selfHidden) {
       selfHidden = player.inHead;
       for (const mesh of avatar.root.getChildMeshes()) mesh.layerMask = selfHidden ? 0x10000000 : 0x0fffffff;
@@ -1400,6 +1504,7 @@ async function bootGame() {
       else if (event.type === "bell") audio.blip("bell");
       else if (event.type === "honk") audio.blip("honk");
       else if (event.type === "ding") audio.blip("ding");
+      else if (event.type === "say") selfBubble.say(event.text);
     }
     audio.setEngine((city.driving || city.engine > 0) && !holdRide ? Math.max(0.04, city.engine) : 0, city.motor);
     audio.setDrip(city.drip);
@@ -1488,10 +1593,12 @@ async function bootGame() {
       }
     }
     const action = menus || coasterLock > 0 ? null : escape.active ? escape.action : coaster.active ? coaster.action : tower.active ? tower.action : city.active ? city.action : coasterGate ? "visit" : escape.action;
-    if (action !== actionShown) {
+    const actionItem = city.active ? city.actionItem : null;
+    if (action !== actionShown || actionItem !== actionItemShown) {
       actionShown = action;
+      actionItemShown = actionItem;
       document.body.classList.toggle("can-act", action !== null);
-      if (action) [actionPrompt.textContent, actionButton.textContent] = actionText(action);
+      if (action) [actionPrompt.textContent, actionButton.textContent] = actionText(action, actionItem);
     }
     const sodaOn = player.boostLeft > 0;
     if (sodaOn !== sodaShown) {
@@ -1810,9 +1917,24 @@ function payCheckpoint(level) {
 }
 
 /** What the prompt and the touch action button say for each of the prison's `action`s. */
-function actionText(action) {
+function actionText(action, itemKey = null) {
   const cityText = cityActionText(action);
   if (cityText) return cityText;
+  if (action === "pickup" && itemKey) return [t("prompt.pickup").replace("{item}", t(itemKey)), t("hud.grab")];
+  if (action === "drop" && itemKey) return [t("prompt.drop").replace("{item}", t(itemKey)), t("hud.drop")];
+  if (action === "sit") return [t("prompt.sit"), t("hud.sit")];
+  if (action === "standUp") return [t("prompt.standUp"), t("hud.stand")];
+  if (action === "sleep") return [t("prompt.sleep"), t("hud.sleep")];
+  if (action === "wakeUp") return [t("prompt.wakeUp"), t("hud.wake")];
+  if (action === "toilet") return [t("prompt.toilet"), t("hud.use")];
+  if (action === "flush") return [t("prompt.flush"), t("hud.flush")];
+  if (action === "shower") return [t("prompt.shower"), t("hud.shower")];
+  if (action === "bath") return [t("prompt.bath"), t("hud.bath")];
+  if (action === "getOut") return [t("prompt.getOut"), t("hud.getOut")];
+  if (action === "treadmill" || action === "bike" || action === "elliptical" || action === "weights" || action === "bench" || action === "squat" || action === "bag" || action === "stretch" || action === "ball") {
+    return [t(`prompt.${action}`), t("hud.use")];
+  }
+  if (action === "stopExercise") return [t("prompt.stopExercise"), t("hud.stop")];
   if (action === "wings") return [t("prompt.towerShop"), t("hud.shop")];
   if (action === "carIn") return [t("prompt.cityCarIn"), t("hud.drive")];
   if (action === "garageCart") return [t("prompt.garageCart"), t("hud.drive")];
@@ -1820,6 +1942,8 @@ function actionText(action) {
   if (action === "homeEnter") return [t("prompt.cityHomeEnter"), t("hud.goIn")];
   if (action === "homeTour") return [t("prompt.cityHomeTour"), t("hud.tour")];
   if (action === "homeExit") return [t("prompt.cityHomeExit"), t("hud.goOut")];
+  if (action === "openDoor") return [t("prompt.openDoor"), t("hud.open")];
+  if (action === "closeDoor") return [t("prompt.closeDoor"), t("hud.close")];
   if (action === "elevatorRide") return [t("prompt.elevatorRide"), t("hud.ride")];
   if (action === "elevatorCall") return [t("prompt.liftCall"), t("hud.call")];
   if (action === "visit") return [t("prompt.coaster"), t("hud.visit")];
@@ -2017,7 +2141,12 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
     button.dataset.value = shape.id;
     button.dataset.label = shape.label;
     button.setAttribute("aria-label", shape.label);
+    button.title = shape.label;
     button.append(shapePicture(shape.id));
+    const caption = document.createElement("span");
+    caption.className = "shape-name";
+    caption.textContent = shape.label;
+    button.append(caption);
     shapeBox.append(button);
   }
   for (const hand of HANDS) {
@@ -2104,6 +2233,69 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
     button.append(faceIcon());
     faceBox.append(button);
   }
+  const faceMakerBox = document.querySelector("#face-maker");
+  const faceDownload = document.querySelector("#face-download");
+  const customFaceButton = makeButton("tile maker-tile", () => {
+    look.face = CUSTOM_FACE;
+  });
+  customFaceButton.dataset.face = CUSTOM_FACE;
+  customFaceButton.dataset.label = t("maker.makeOwn");
+  customFaceButton.setAttribute("aria-label", t("maker.makeOwn"));
+  customFaceButton.append(faceIcon());
+  faceBox.append(customFaceButton);
+
+  const pickFacePart = (key, value) => {
+    const parts = { ...look.faceParts, extras: [...look.faceParts.extras] };
+    if (key === "extras") {
+      parts.extras = parts.extras.includes(value) ? parts.extras.filter((id) => id !== value) : [...parts.extras, value];
+    } else {
+      parts[key] = value;
+    }
+    look.faceParts = parts;
+    look.face = CUSTOM_FACE;
+  };
+  const facePartRow = (key, titleKey) => {
+    const group = makerGroup(faceMakerBox, titleKey, "tiles maker-tiles");
+    for (const part of FACE_PARTS[key]) {
+      const button = makeButton("tile", () => pickFacePart(key, part.id));
+      button.dataset.part = key;
+      button.dataset.value = part.id;
+      button.title = part.label;
+      button.setAttribute("aria-label", part.label);
+      const icon = faceIcon();
+      button.append(icon);
+      const name = document.createElement("span");
+      name.textContent = part.label;
+      button.append(name);
+      group.append(button);
+    }
+  };
+  facePartRow("eyes", "maker.eyes");
+  const eyeColorGroup = makerGroup(faceMakerBox, "maker.eyeColor", "row maker-colors");
+  for (const color of EYE_COLORS) {
+    const button = makeButton("swatch", () => pickFacePart("eyeColor", color));
+    button.style.background = color;
+    button.dataset.part = "eyeColor";
+    button.dataset.value = color;
+    button.title = `${t("maker.eyeColor")} ${color}`;
+    button.setAttribute("aria-label", `${t("maker.eyeColor")} ${color}`);
+    eyeColorGroup.append(button);
+  }
+  facePartRow("brows", "maker.brows");
+  facePartRow("mouth", "maker.mouth");
+  facePartRow("cheeks", "maker.cheeks");
+  facePartRow("extras", "maker.extras");
+  faceDownload.addEventListener("click", () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 536;
+    const ctx = canvas.getContext("2d");
+    drawFace(ctx, CUSTOM_FACE, canvas.width, canvas.height, look.faceParts);
+    const link = document.createElement("a");
+    link.href = canvas.toDataURL("image/png");
+    link.download = "my-face.png";
+    link.click();
+  });
 
   for (const color of [...HAIR_SWATCHES, "rainbow"]) {
     const button = makeButton(color === "rainbow" ? "swatch rainbow" : "swatch", () => {
@@ -2350,11 +2542,28 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
     const outfitMaker = outfitMakerOwned();
     faceBox.querySelectorAll(".tile").forEach((button) => {
       const id = button.dataset.face;
-      button.disabled = !canUse("face", id);
-      const lock = lockTitle("face", id);
+      const custom = id === CUSTOM_FACE;
+      button.disabled = custom ? false : !canUse("face", id);
+      const lock = custom ? "" : lockTitle("face", id);
       button.title = lock ? `${button.dataset.label} · ${lock}` : button.dataset.label;
       button.setAttribute("aria-pressed", String(id === look.face));
       paintFaceIcon(button.querySelector("canvas"), id, look.faceParts);
+    });
+    const customFaceOn = look.face === CUSTOM_FACE;
+    const faceParts = look.faceParts;
+    faceMakerBox.querySelectorAll("[data-part]").forEach((button) => {
+      const { part, value } = button.dataset;
+      const chosen = part === "extras" ? faceParts.extras.includes(value) : faceParts[part] === value;
+      button.setAttribute("aria-pressed", String(customFaceOn && chosen));
+      const icon = button.querySelector("canvas");
+      if (!icon) return;
+      const preview = { ...faceParts, extras: [...faceParts.extras] };
+      if (part === "extras") {
+        preview.extras = preview.extras.includes(value) ? preview.extras : [...preview.extras, value];
+      } else {
+        preview[part] = value;
+      }
+      paintFaceIcon(icon, CUSTOM_FACE, preview);
     });
     outfitBox.querySelectorAll(".tile").forEach((button) => {
       const id = button.dataset.outfit;
@@ -2707,34 +2916,49 @@ function bindTouch(player) {
   stick.addEventListener("pointerup", end);
   stick.addEventListener("pointercancel", end);
 
+  let jumpPointer = null;
+  const endJump = (event) => {
+    if (jumpPointer === null) return;
+    if (event?.pointerId !== undefined && event.pointerId !== jumpPointer) return;
+    jumpPointer = null;
+    player.setJumpHeld(false);
+  };
   jump.addEventListener("pointerdown", (event) => {
     event.preventDefault();
-    if (!ui.settingsOpen) player.requestJump();
+    if (ui.settingsOpen) return;
+    if (jumpPointer === null) {
+      jumpPointer = event.pointerId;
+      jump.setPointerCapture(event.pointerId);
+    }
+    player.setJumpHeld(true);
+    player.requestJump();
   });
+  jump.addEventListener("pointerup", endJump);
+  jump.addEventListener("pointercancel", endJump);
+  window.addEventListener("blur", () => endJump());
 
   const sprint = document.querySelector("#sprint");
-  let sprintPointer = null;
-  const endSprint = (event) => {
-    if (sprintPointer === null) return;
-    if (event?.pointerId !== undefined && event.pointerId !== sprintPointer) return;
-    sprintPointer = null;
-    sprint.classList.remove("held");
-    sprint.setAttribute("aria-pressed", "false");
-    player.setSprinting(false);
+  const sprintState = sprint.querySelector(".sprint-state");
+  let sprintOn = false;
+  const setSprintSwitch = (on) => {
+    sprintOn = on;
+    sprint.classList.toggle("on", sprintOn);
+    sprint.setAttribute("aria-checked", String(sprintOn));
+    sprint.setAttribute("aria-pressed", String(sprintOn));
+    if (sprintState) {
+      const key = sprintOn ? "hud.sprintOn" : "hud.sprintOff";
+      sprintState.dataset.i18n = key;
+      sprintState.textContent = t(key);
+    }
+    player.setSprinting(sprintOn);
   };
   sprint.addEventListener("pointerdown", (event) => {
-    if (sprintPointer !== null || event.button !== 0) return;
+    if (event.button !== 0) return;
     event.preventDefault();
-    sprintPointer = event.pointerId;
-    sprint.classList.add("held");
-    sprint.setAttribute("aria-pressed", "true");
-    sprint.setPointerCapture(event.pointerId);
-    if (!ui.settingsOpen) player.setSprinting(true);
+    if (ui.settingsOpen) return;
+    setSprintSwitch(!sprintOn);
   });
-  sprint.addEventListener("pointerup", endSprint);
-  sprint.addEventListener("pointercancel", endSprint);
   sprint.addEventListener("contextmenu", (event) => event.preventDefault());
-  window.addEventListener("blur", () => endSprint());
 }
 
 /**
@@ -2803,11 +3027,13 @@ function createGraphics(scene, camera, world) {
   sun.orthoRight = 16;
   sun.orthoTop = 16;
   sun.orthoBottom = -16;
-  sun.autoCalcShadowZBounds = true;
+  sun.autoCalcShadowZBounds = false;
 
   const shadow = new ShadowGenerator(1024, sun);
   shadow.usePercentageCloserFiltering = true;
-  shadow.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
+  shadow.filteringQuality = ShadowGenerator.QUALITY_LOW;
+  // Shadows do not need a fresh map every frame to look steady, and skipping frames keeps the climb smooth.
+  shadow.getShadowMap().refreshRate = 2;
   shadow.darkness = 0.3;
   shadow.bias = 0.012;
   shadow.normalBias = 0.025;
@@ -2817,8 +3043,8 @@ function createGraphics(scene, camera, world) {
   pipeline.bloomEnabled = true;
   pipeline.bloomWeight = 0.36;
   pipeline.bloomThreshold = 0.74;
-  pipeline.bloomScale = 0.6;
-  pipeline.bloomKernel = 64;
+  pipeline.bloomScale = 0.5;
+  pipeline.bloomKernel = 32;
   pipeline.sharpenEnabled = true;
   pipeline.depthOfFieldEnabled = false;
   pipeline.imageProcessingEnabled = true;
@@ -2883,10 +3109,13 @@ function createGraphics(scene, camera, world) {
       pipeline.grainEnabled = high;
       imaging.vignetteEnabled = high;
       pipeline.fxaaEnabled = true;
-      shadow.mapSize = high ? 2048 : 1024;
-      shadow.filteringQuality = high ? ShadowGenerator.QUALITY_MEDIUM : ShadowGenerator.QUALITY_LOW;
+      shadow.mapSize = high ? 1024 : 512;
+      // Changing the map size rebuilds it, so the skip has to be set again.
+      shadow.getShadowMap().refreshRate = 2;
+      shadow.filteringQuality = ShadowGenerator.QUALITY_LOW;
       if (high && pipeline.glowLayer) {
         pipeline.glowLayer.intensity = 0.5;
+        pipeline.glowLayer.blurKernelSize = 16;
         for (const mesh of world.glowExcluded) pipeline.glowLayer.addExcludedMesh(mesh);
       }
       if (pipeline.sharpen) pipeline.sharpen.edgeAmount = high ? 0.18 : 0;
@@ -2926,7 +3155,7 @@ function withTimeout(promise, ms) {
 }
 
 function fit(engine) {
-  const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+  const ratio = Math.min(window.devicePixelRatio || 1, 1.25);
   engine.setHardwareScalingLevel(1 / ratio);
   engine.resize();
 }

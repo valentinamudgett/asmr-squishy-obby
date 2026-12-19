@@ -684,6 +684,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
   const animNode = new TransformNode("ci-anim", scene);
   animNode.parent = root;
   const holder = new TransformNode("ci-mesh", scene);
+  const pickupRoot = new TransformNode("ci-pickups", scene);
   const S = createKit(scene, shellNode, mats);
   const K = createKit(scene, furnNode, mats);
   const A = createKit(scene, animNode, mats);
@@ -696,6 +697,13 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
   const flames = [];
   /** Fountains you can hear trickling: { x, y, z } in the home's own frame. */
   const drips = [];
+  /** Interactive spots (sit, sleep, toilet, shower, bath, treadmill, etc.) in world coords. */
+  const spots = [];
+  /** Standalone pickupable props in world coords. */
+  const pickups = [];
+  /** Interactive interior doors (hinged or sliding) that open/close with E. */
+  const openDoors = [];
+  const MAX_PICKUPS = 28;
   let secret = null;
 
   const levels = L.levels;
@@ -732,6 +740,52 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
     shapes.push(shape);
   };
   const solidRect = (r, y0, y1) => box((r[0] + r[2]) / 2, (y0 + y1) / 2, (r[1] + r[3]) / 2, r[2] - r[0], y1 - y0, r[3] - r[1]);
+  const setDoorSolid = (door, on) => {
+    if (on && !door.body) {
+      root.computeWorldMatrix(true);
+      door.gateNode.computeWorldMatrix(true);
+      const [bw, bd] = door.axis === "x" ? [door.w, T] : [T, door.w];
+      const b = new PhysicsBody(door.gateNode, PhysicsMotionType.STATIC, false, scene);
+      b.shape = new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), new Vector3(bw, door.h, bd), scene);
+      door.body = b;
+    } else if (!on && door.body) {
+      door.body.shape?.dispose();
+      door.body.dispose();
+      door.body = null;
+    }
+  };
+  const registerDoor = (spec) => {
+    const gateNode = new TransformNode("ci-door-gate", scene);
+    gateNode.parent = root;
+    const lx = spec.axis === "x" ? spec.c : spec.line;
+    const lz = spec.axis === "x" ? spec.line : spec.c;
+    gateNode.position.set(lx, spec.y + spec.h / 2, lz);
+    const entry = {
+      ...spec,
+      gateNode,
+      body: null,
+      x: base.x + lx,
+      y: base.y + spec.y,
+      z: base.z + lz,
+      localY: spec.y,
+      reach: Math.min(2.0, Math.max(1.55, spec.w / 2 + 0.85)),
+      isOpen: false,
+      amount: 0,
+      swingDir: spec.swingDir ?? 1,
+      toggle(foot) {
+        if (!entry.isOpen && foot && !entry.fixedSwing && entry.leaves) {
+          const across = entry.axis === "x" ? foot.z - base.z : foot.x - base.x;
+          entry.swingDir = across < entry.line ? 1 : -1;
+        }
+        entry.isOpen = !entry.isOpen;
+        if (entry.isOpen) setDoorSolid(entry, false);
+        return entry.isOpen;
+      },
+    };
+    setDoorSolid(entry, true);
+    openDoors.push(entry);
+    return entry;
+  };
 
   /** A shell piece: a plain color, or { kind, hex, alt } for a tiling finish. */
   const sbox = (w, h, d, x, y, z, look, o) => {
@@ -759,6 +813,41 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
     solid(x, y, z, w, h, d, yaw = 0) {
       if (Math.abs(Math.sin(yaw * 2)) > 1e-3) box(x, y, z, w, h, d, Quaternion.RotationYawPitchRoll(yaw, 0, 0));
       else box(x, y, z, w, h, d, undefined, Math.abs(Math.sin(yaw)) > 0.5);
+    },
+    spot(entry) {
+      spots.push({
+        ...entry,
+        x: base.x + entry.x,
+        y: base.y + entry.y,
+        z: base.z + entry.z,
+        exitX: base.x + (entry.exitX ?? entry.x),
+        exitY: base.y + (entry.exitY ?? entry.y),
+        exitZ: base.z + (entry.exitZ ?? entry.z),
+        headY: entry.headY != null ? base.y + entry.headY : undefined,
+        floorY: base.y + (entry.floorY ?? entry.y),
+      });
+    },
+    pickup(kind, x, y, z) {
+      if (pickups.length >= MAX_PICKUPS) return;
+      const wx = base.x + x;
+      const wy = base.y + y;
+      const wz = base.z + z;
+      if (pickups.some((p) => Math.abs(p.y - wy) < 0.3 && Math.hypot(p.x - wx, p.z - wz) < 0.45)) return;
+      const built = buildPickupProp(scene, mats, kind, pickupRoot);
+      if (!built) return;
+      built.node.position.set(wx, wy, wz);
+      pickups.push({
+        id: pickups.length,
+        kind,
+        nameKey: `item.${kind}`,
+        mesh: built.node,
+        holdPos: built.holdPos,
+        holdRot: built.holdRot,
+        x: wx,
+        y: wy,
+        z: wz,
+        held: false,
+      });
     },
   };
 
@@ -945,8 +1034,24 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       if (axis === "x") glass(w / 2, head - y0 - 0.06, 0.02, g1 - w / 4, y0 + (head - y0) / 2, line + parkSide * (T / 2 + 0.03));
       else glass(0.02, head - y0 - 0.06, w / 2, line + parkSide * (T / 2 + 0.03), y0 + (head - y0) / 2, g1 - w / 4);
       place(g1 - w / 2, parkSide * (T / 2 + 0.03), 0.04, head - y0, 0.05, y0 + (head - y0) / 2, th.mullion);
+      const panelW = w / 2 + 0.04;
+      const panelH = head - y0 - 0.06;
+      const st = 0.04;
+      const closedAlong = g0 + w / 4;
+      const slideNode = new TransformNode("ci-door-slide", scene);
+      slideNode.parent = animNode;
+      slideNode.position.set(axis === "x" ? closedAlong : line, y0, axis === "x" ? line : closedAlong);
+      slideNode.rotation.y = axis === "x" ? 0 : -Math.PI / 2;
+      const sk = createKit(scene, slideNode, mats);
+      sk.box(st, panelH, 0.04, -panelW / 2 + st / 2, 0.03 + panelH / 2, 0, th.mullion);
+      sk.box(st, panelH, 0.04, panelW / 2 - st / 2, 0.03 + panelH / 2, 0, th.mullion);
+      sk.box(panelW, st, 0.04, 0, 0.03 + st / 2, 0, th.mullion);
+      sk.box(panelW, st, 0.04, 0, 0.03 + panelH - st / 2, 0, th.mullion);
+      sk.box(panelW - st * 2, panelH - st * 2, 0.016, 0, 0.03 + panelH / 2, 0, null, { material: glassMat });
+      sk.box(0.028, 0.42, 0.09, -panelW / 2 + 0.08, 1.05, 0, th.metal);
+      registerDoor({ axis, line, c, w, y: y0, h: head - y0, slider: { node: slideNode, closed: closedAlong, open: g1 - w / 4 } });
     }
-    if (d.exit || d.double) {
+    if (d.exit) {
       const leafW = w - 0.04;
       if (d.elevator) {
         place(c, 0, leafW, head - y0 - 0.02, 0.06, y0 + (head - y0) / 2, "#b9c0c7");
@@ -959,16 +1064,42 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
           place(c + (s * leafW) / 4, 0, leafW / 2 - 0.01, head - y0 - 0.02, 0.07, y0 + (head - y0) / 2, th.door);
           place(c + s * 0.06, 0, 0.03, 0.5, 0.12, y0 + 1.05, th.metal);
         }
-      } else if (d.exit) {
+      } else {
         place(c, 0, leafW, head - y0 - 0.02, 0.06, y0 + (head - y0) / 2, th.door);
         place(c + leafW / 2 - 0.12, 0, 0.12, 0.03, 0.14, y0 + 1.0, th.metal);
       }
-      // The front door stays solid: you press E to leave. A double door inside the
-      // house, like the kitchen door onto the pool, is only the leaves, so you can walk through.
-      if (d.exit) {
-        if (axis === "x") box(c, y0 + (head - y0) / 2, line, w, head - y0, T);
-        else box(line, y0 + (head - y0) / 2, c, T, head - y0, w);
-      }
+      // The front door stays solid: you press E to leave.
+      if (axis === "x") box(c, y0 + (head - y0) / 2, line, w, head - y0, T);
+      else box(line, y0 + (head - y0) / 2, c, T, head - y0, w);
+    } else if (!d.kind && !d.secret && !d.elevator) {
+      const isDouble = Boolean(d.double) || w >= 1.5;
+      const leafH = head - y0 - 0.02;
+      const thick = isDouble ? 0.07 : 0.06;
+      const baseRy = axis === "x" ? 0 : -Math.PI / 2;
+      const insetHex = F.mix(th.door, "#000000", 0.08);
+      const makeLeaf = (along, dir, lw, pullBar) => {
+        const node = new TransformNode("ci-door-leaf", scene);
+        node.parent = animNode;
+        node.position.set(axis === "x" ? along : line, y0, axis === "x" ? line : along);
+        node.rotation.y = baseRy;
+        const lk = createKit(scene, node, mats);
+        const cx = dir * (lw / 2);
+        lk.box(lw, leafH, thick, cx, leafH / 2, 0, th.door);
+        if (!low && lw > 0.45) {
+          for (const side of [-1, 1]) {
+            const pz = side * (thick / 2 + 0.003);
+            lk.box(lw - 0.24, leafH * 0.34, 0.008, cx, leafH * 0.27, pz, insetHex);
+            lk.box(lw - 0.24, leafH * 0.34, 0.008, cx, leafH * 0.72, pz, insetHex);
+          }
+        }
+        if (pullBar) lk.box(0.03, 0.5, 0.12, dir * (lw - 0.06), 1.05, 0, th.metal);
+        else lk.box(0.12, 0.03, 0.14, dir * (lw - 0.12), 1.0, 0, th.metal);
+        return { node, baseRy, dir, openAngle: Math.PI * 0.48 };
+      };
+      const leaves = isDouble
+        ? [makeLeaf(g0 + 0.02, 1, (w - 0.04) / 2 - 0.01, true), makeLeaf(g1 - 0.02, -1, (w - 0.04) / 2 - 0.01, true)]
+        : [makeLeaf(g0 + 0.02, 1, w - 0.04, false)];
+      registerDoor({ axis, line, c, w, y: y0, h: head - y0, leaves });
     }
     if (d.secret) {
       const holderNode = new TransformNode("ci-secret", scene);
@@ -1662,7 +1793,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
   /** Golf carts you can get into: world position of each one parked in this home. */
   const garageCarts = [];
   const cartMeshes = [];
-  const terraceApi = { style, th, ctx, K, S, flames, animators, drips, low, box, sbox, garageCarts, cartMeshes, base };
+  const terraceApi = { style, th, ctx, K, S, animNode, mats, addDoor: registerDoor, flames, animators, drips, low, box, sbox, garageCarts, cartMeshes, base };
   const FURNISH = {
     living(r) {
       if (terraceRooms("living", r, terraceApi)) return;
@@ -2121,8 +2252,9 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
         const { x, z } = L.hottub;
         const ph = P(x, z, 0, r);
         ph.box(2.2, 0.75, 2.2, 0, 0.375, 0, "#3a3d44");
-        ph.box(1.9, 0.02, 1.9, 0, 0.66, 0, "#4fd0f0", { glow: 0.5, alpha: 0.85 });
+        ph.box(1.9, 0.02, 1.9, 0, 0.748, 0, "#4fd0f0", { glow: 0.5, alpha: 0.85 });
         ph.solid(2.2, 0.75, 2.2, 0, 0.375, 0);
+        ph.spot("bath", 0, 0.08, 0, { dry: 0, exit: [0, -1.65], reach: 2.0 });
         r.occ.push([x - 1.3, z - 1.3, x + 1.3, z + 1.3]);
       }
       const c = centerSpot(r, 4.2, 4.2, { margin: 0.2 });
@@ -2558,20 +2690,60 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
     const [rx0, rz0, rx1, rz1] = rf.rects[0];
     const r = pseudo("roof", "roofDeck", y, 3, rf.rects[0], { out: true });
     ctx.ceil = 3;
-    for (let x = rx0 + 1.5; x <= rx1 - 1.5; x += 2) {
-      if (inShaft(x, rz1 - 1.4, 1.6)) continue;
-      F.lounger(P(x, rz1 - 1.4, Math.PI, r));
-      if (Math.round((x - rx0 - 1.5) / 2) % 2 === 1) F.umbrella(P(x - 1, rz1 - 0.9, 0, r), 0, 0);
-    }
-    const cx = (rx0 + rx1) / 2 - 1.5;
-    const cz = (rz0 + rz1) / 2 - 4;
-    F.rug(P(cx, cz, 0, r), { w: 3.0, d: 3.6, hex: "#8d8f94" });
-    F.sofa(P(cx, cz + 1.5, 0, r), { w: 2.2 });
-    F.sofa(P(cx, cz - 1.5, Math.PI, r), { w: 2.2 });
-    if (th.fam === "hillside" || th.fam === "lux") flames.push(...F.firePit(P(cx, cz, 0, r), { w: 1.2, d: 0.8 }));
-    else F.coffeeTable(P(cx, cz, 0, r), { w: 1.1, top: th.wood });
-    for (const [x, z] of [[rx0 + 0.7, rz0 + 0.7], [rx1 - 0.7, rz0 + 0.7], [rx0 + 0.7, rz1 - 0.7], [rx1 - 0.7, rz1 - 0.7]]) {
-      if (!inShaft(x, z, 1.6)) F.planter(P(x, z, 0, r), { w: 0.9 });
+    if (rf.penthouse) {
+      // Penthouse-style rooftop: glowing hot tub, U-shaped fire-pit lounge, pergola dining, planters, loungers.
+      const hx = rx1 - 3.5;
+      const hz = rz1 - 3.3;
+      const ph = P(hx, hz, 0, r);
+      ph.box(2.2, 0.75, 2.2, 0, 0.375, 0, "#3a3d44");
+      ph.box(1.9, 0.02, 1.9, 0, 0.748, 0, "#4fd0f0", { glow: 0.5, alpha: 0.85 });
+      ph.solid(2.2, 0.75, 2.2, 0, 0.375, 0);
+      ph.spot("bath", 0, 0.08, 0, { dry: Math.PI, exit: [0, -1.65], reach: 2.0 });
+
+      const lx = rx1 - 6.5;
+      const lz = rz0 + 5.5;
+      const pc = P(lx, lz, 0, r);
+      F.rug(pc, { w: 4.6, d: 4.6, hex: "#8d8f94" });
+      flames.push(...F.firePit(pc, { w: 1.3, d: 0.9 }));
+      F.sofa(pc.sub(0, 1.7, 0), { w: 2.8, fabric: "#c9c5bd", pillows: ["#e9e6e1", "#8d8f94"] });
+      F.sofa(pc.sub(-1.75, 0, -Math.PI / 2), { w: 2.4, fabric: "#c9c5bd", pillows: ["#e9e6e1", "#8d8f94"] });
+      F.sofa(pc.sub(1.75, 0, Math.PI / 2), { w: 2.4, fabric: "#c9c5bd", pillows: ["#e9e6e1", "#8d8f94"] });
+      if (!low) pc.box(4.6, 0.02, 0.04, 0, 0.02, -2.3, "#ffcf6a", { glow: 1 });
+
+      const px = rx0 + 5.0;
+      const pz = rz1 - 4.3;
+      const pp = P(px, pz, 0, r);
+      F.pergola(pp, { w: 3.6, d: 2.8 });
+      F.diningSet(pp, { len: 1.8, seats: 6, ceil: 2.7, chandelier: "none" });
+
+      for (const [x, z, ry] of [[lx - 1.6, rz1 - 1.6, 0], [lx + 0.0, rz1 - 1.6, 0], [rx0 + 1.6, rz1 - 2.3, -Math.PI / 2]]) {
+        if (!inShaft(x, z, 1.5)) F.lounger(P(x, z, ry, r));
+      }
+      F.umbrella(P(lx - 0.8, rz1 - 1.2, 0, r), 0, 0);
+
+      const corners = [
+        [rx0 + 0.8, rz0 + 0.8], [rx1 - 0.8, rz0 + 0.8], [rx0 + 0.8, rz1 - 0.8], [rx1 - 0.8, rz1 - 0.8],
+        [rx1 - 0.8, (rz0 + rz1) / 2], [rx0 + 0.8, (rz0 + rz1) / 2 + 1.2],
+      ];
+      corners.forEach(([x, z], i) => {
+        if (!inShaft(x, z, 1.5)) F.planter(P(x, z, 0, r), { w: 1.0, tree: i % 2 === 0 });
+      });
+    } else {
+      for (let x = rx0 + 1.5; x <= rx1 - 1.5; x += 2) {
+        if (inShaft(x, rz1 - 1.4, 1.6)) continue;
+        F.lounger(P(x, rz1 - 1.4, Math.PI, r));
+        if (Math.round((x - rx0 - 1.5) / 2) % 2 === 1) F.umbrella(P(x - 1, rz1 - 0.9, 0, r), 0, 0);
+      }
+      const cx = (rx0 + rx1) / 2 - 1.5;
+      const cz = (rz0 + rz1) / 2 - 4;
+      F.rug(P(cx, cz, 0, r), { w: 3.0, d: 3.6, hex: "#8d8f94" });
+      F.sofa(P(cx, cz + 1.5, 0, r), { w: 2.2 });
+      F.sofa(P(cx, cz - 1.5, Math.PI, r), { w: 2.2 });
+      if (th.fam === "hillside" || th.fam === "lux") flames.push(...F.firePit(P(cx, cz, 0, r), { w: 1.2, d: 0.8 }));
+      else F.coffeeTable(P(cx, cz, 0, r), { w: 1.1, top: th.wood });
+      for (const [x, z] of [[rx0 + 0.7, rz0 + 0.7], [rx1 - 0.7, rz0 + 0.7], [rx0 + 0.7, rz1 - 0.7], [rx1 - 0.7, rz1 - 0.7]]) {
+        if (!inShaft(x, z, 1.6)) F.planter(P(x, z, 0, r), { w: 0.9 });
+      }
     }
     for (const rect of rf.rects) rooms.push(pseudo("roof", "roofDeck", y, 3, rect, { out: true }));
   }
@@ -2711,6 +2883,14 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
     yardSpawn,
     /** Golf carts parked in the garage. Press E beside one to drive it out. */
     garageCarts,
+    /** Interactive activity spots inside this home (world coords). */
+    spots,
+    /** Standalone pickupable props inside this home (world coords). */
+    pickups,
+    /** Interactive interior doors (hinged or sliding) in world coords. */
+    doors: openDoors,
+    /** Parent node for dropped pickups (at world origin). */
+    pickupRoot,
     /** The home's elevator (cityElevator.js), or null. */
     elevator: lift,
     /** 0 to 1, how close your feet are to the nearest trickling fountain on your floor. */
@@ -2732,6 +2912,33 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       for (const mesh of extra) {
         const tex = mesh.material?.diffuseTexture;
         if (tex && mesh.name !== "ci-sky") tex.uOffset = (time * 0.015) % 1;
+      }
+      for (const door of openDoors) {
+        const target = door.isOpen ? 1 : 0;
+        let next = door.amount + Math.sign(target - door.amount) * Math.min(Math.abs(target - door.amount), dt * 3.2);
+        const blocking =
+          !door.isOpen &&
+          foot &&
+          foot.y - base.y >= door.localY - 0.6 &&
+          foot.y - base.y <= door.localY + door.h + 0.3 &&
+          Math.abs((door.axis === "x" ? foot.x - base.x : foot.z - base.z) - door.c) < door.w / 2 + 0.45 &&
+          Math.abs((door.axis === "x" ? foot.z - base.z : foot.x - base.x) - door.line) < 0.55;
+        if (blocking && next < 0.25) next = 0.25;
+        if (next !== door.amount) {
+          door.amount = next;
+          const k = next * next * (3 - 2 * next);
+          if (door.leaves) {
+            const axisSign = door.axis === "x" ? -1 : 1;
+            for (const leaf of door.leaves) {
+              leaf.node.rotation.y = leaf.baseRy + (leaf.openDelta !== undefined ? leaf.openDelta : axisSign * door.swingDir * leaf.dir * leaf.openAngle) * k;
+            }
+          } else if (door.slider) {
+            const along = door.slider.closed + (door.slider.open - door.slider.closed) * k;
+            if (door.axis === "x") door.slider.node.position.x = along;
+            else door.slider.node.position.z = along;
+          }
+        }
+        if (!door.isOpen && !door.body && door.amount < 0.25 && !blocking) setDoorSolid(door, true);
       }
       if (secret) {
         const lx = foot.x - base.x;
@@ -2765,6 +2972,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       return r.meta;
     },
     dispose() {
+      for (const door of openDoors) setDoorSolid(door, false);
       lift?.dispose();
       for (const w of waters) if (w.id != null) removeWater(w.id);
       for (const light of lights) light.dispose();
@@ -2772,6 +2980,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       container.dispose();
       for (const shape of shapes) shape.dispose();
       holder.dispose();
+      pickupRoot.dispose();
       root.dispose();
     },
   };
@@ -2898,4 +3107,68 @@ function skylineMaterial(scene, sky) {
   material.fogEnabled = false;
   cache.set(key, material);
   return material;
+}
+
+/** Builds a small standalone prop you can pick up and carry in your left hand. Origin sits at its base. */
+function buildPickupProp(scene, mats, kind, parent) {
+  const node = new TransformNode(`ci-pickup-${kind}`, scene);
+  node.parent = parent;
+  const k = createKit(scene, node, mats);
+  let holdPos = [0, 0.02, 0.04];
+  let holdRot = [0.2, 0, 0];
+  if (kind === "mug") {
+    k.cyl(0.095, 0.08, 0.11, 0, 0.055, 0, "#fff4eb", { tess: 12 });
+    k.cyl(0.08, 0.08, 0.01, 0, 0.102, 0, "#6b4226", { tess: 12 });
+    k.ring(0.055, 0.014, 0.048, 0.055, 0, "#fff4eb", { ry: Math.PI / 2 });
+    holdPos = [0, -0.02, 0.05];
+  } else if (kind === "book") {
+    k.box(0.17, 0.036, 0.22, 0, 0.018, 0, "#e58fb1");
+    k.box(0.155, 0.026, 0.205, 0.005, 0.018, 0, "#fffaf2");
+    holdPos = [0, 0.01, 0.06];
+    holdRot = [1.2, 0.15, 0];
+  } else if (kind === "teddy") {
+    k.ball(0.14, 0, 0.09, 0, "#b87a4b", { seg: 8 });
+    k.ball(0.11, 0, 0.19, 0.01, "#b87a4b", { seg: 8 });
+    for (const s of [-1, 1]) k.ball(0.04, s * 0.045, 0.24, 0, "#a0663a", { seg: 6 });
+    k.ball(0.04, 0, 0.175, 0.055, "#e6c3a5", { seg: 6 });
+    holdPos = [0, -0.02, 0.06];
+  } else if (kind === "phone") {
+    k.box(0.085, 0.014, 0.16, 0, 0.007, 0, "#23252b");
+    k.box(0.072, 0.004, 0.142, 0, 0.015, 0, "#b8e1ff", { glow: 0.45 });
+    holdPos = [0, 0.01, 0.05];
+    holdRot = [1.05, 0, 0];
+  } else if (kind === "apple") {
+    k.ball(0.11, 0, 0.055, 0, "#e03a3e", { seg: 10 });
+    k.cyl(0.01, 0.01, 0.03, 0, 0.115, 0, "#5c3a21", { tess: 5 });
+    k.box(0.035, 0.006, 0.02, 0.018, 0.118, 0, "#4ea84f", { rz: 0.35 });
+    holdPos = [0, -0.01, 0.04];
+  } else if (kind === "candle") {
+    k.cyl(0.085, 0.085, 0.11, 0, 0.055, 0, "#f5e6d8", { tess: 12 });
+    k.cyl(0.012, 0.004, 0.03, 0, 0.125, 0, "#ffd26a", { glow: 1, tess: 6 });
+    holdPos = [0, -0.02, 0.04];
+  } else if (kind === "soap") {
+    k.cyl(0.068, 0.072, 0.14, 0, 0.07, 0, "#cde8f5", { tess: 10 });
+    k.cyl(0.022, 0.022, 0.035, 0, 0.155, 0, "#ffffff", { tess: 8 });
+    k.box(0.04, 0.014, 0.018, 0.015, 0.17, 0, "#ffffff");
+    holdPos = [0, -0.03, 0.04];
+  } else if (kind === "remote") {
+    k.box(0.055, 0.018, 0.18, 0, 0.009, 0, "#24262b");
+    k.ball(0.016, 0, 0.019, -0.055, "#ff5c6c", { glow: 0.4, seg: 6 });
+    k.box(0.032, 0.006, 0.06, 0, 0.019, 0.01, "#6b7280");
+    holdPos = [0, 0.01, 0.05];
+    holdRot = [1.1, 0, 0];
+  } else if (kind === "bowl") {
+    k.cyl(0.18, 0.1, 0.08, 0, 0.04, 0, "#f7d6e0", { tess: 14 });
+    k.cyl(0.14, 0.14, 0.01, 0, 0.072, 0, "#ffe4a8", { tess: 12 });
+    holdPos = [0, 0.01, 0.08];
+  } else if (kind === "dumbbell") {
+    k.cyl(0.028, 0.028, 0.24, 0, 0.065, 0, "#c9ced4", { rz: Math.PI / 2, tess: 8 });
+    for (const s of [-1, 1]) k.cyl(0.12, 0.12, 0.045, s * 0.11, 0.065, 0, "#252830", { rz: Math.PI / 2, tess: 10 });
+    holdPos = [0, 0.0, 0.04];
+    holdRot = [0, 0, Math.PI / 2];
+  } else {
+    node.dispose();
+    return null;
+  }
+  return { node, holdPos, holdRot };
 }

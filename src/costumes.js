@@ -17,6 +17,8 @@ export const COSTUMES = [
   { id: "snowman", label: t("costume.snowman"), icon: "⛄", head: true },
   { id: "gingerbread", label: t("costume.gingerbread"), icon: "🍪", head: false },
   { id: "angel", label: t("costume.angel"), icon: "😇", head: false },
+  { id: "bat", label: t("costume.bat"), icon: "🦇", head: false },
+  { id: "carpet", label: t("costume.carpet"), icon: "🪄", head: false },
 ];
 
 /** Skin shows through as this color, mixed this far, while the costume is on. */
@@ -43,6 +45,30 @@ export function costumeById(id) {
   if (id === HARD_HAT.id) return HARD_HAT;
   return COSTUMES.find((costume) => costume.id === id) ?? COSTUMES[0];
 }
+
+/** Which flight mode a costume grants: "wings" (angel, bat), "carpet" (magic carpet), or null. */
+export function flightFor(id) {
+  if (id === "angel" || id === "bat") return "wings";
+  if (id === "carpet") return "carpet";
+  return null;
+}
+
+// A scalloped bat wing in its own XY plane, fanned from the shoulder blade at the origin.
+const BAT_WING_OUTLINE = [
+  [0, 0.08],
+  [0.08, 0.24],
+  [0.2, 0.34],
+  [0.28, 0.26],
+  [0.42, 0.32],
+  [0.48, 0.14],
+  [0.37, 0.11],
+  [0.38, -0.04],
+  [0.26, -0.02],
+  [0.22, -0.14],
+  [0.12, -0.06],
+  [0.05, -0.12],
+  [0, -0.04],
+];
 
 // A scalloped wing in its own XY plane, fanned from the shoulder blade at the origin.
 const WING_OUTLINE = [
@@ -334,6 +360,59 @@ export function buildCostumes(scene, headNode, body, { arms, skin, hand }) {
     return { side, wing };
   });
 
+  const bat = { head: node("batEars", head), back: pivot("batBack", body) };
+  bat.back.setEnabled(false);
+  for (const side of [-1, 1]) {
+    const ear = pivot(`batEar${side}`, bat.head);
+    ear.position.set(side * 0.12, -0.02, 0.01);
+    ear.rotation.z = -side * 0.32;
+    const outer = add(MeshBuilder.CreateCylinder(`batEarOuter${side}`, { height: 0.2, diameterTop: 0, diameterBottom: 0.11, tessellation: 10 }, scene), ear, "#231b2e");
+    outer.position.y = 0.09;
+    outer.scaling.z = 0.45;
+    const inner = add(MeshBuilder.CreateCylinder(`batEarInner${side}`, { height: 0.12, diameterTop: 0, diameterBottom: 0.06, tessellation: 8 }, scene), ear, "#b86bff", true);
+    inner.position.set(0, 0.075, 0.022);
+    inner.scaling.z = 0.3;
+  }
+  const batWingData = flatShape(BAT_WING_OUTLINE, [0.06, 0.06]);
+  const batWings = [-1, 1].map((side) => {
+    const wing = pivot(`batWing${side}`, bat.back);
+    wing.position.x = side * 0.06;
+    wing.scaling.x = side;
+    for (const [scale, hex, lift, glow] of [
+      [1.15, "#231b2e", 0, false],
+      [0.88, "#4a2566", 0.008, true],
+    ]) {
+      const sheet = new Mesh(`batWingMesh${side}`, scene);
+      batWingData.applyToMesh(sheet);
+      sheet.scaling.setAll(scale);
+      sheet.position.z = -lift;
+      add(sheet, wing, hex, glow);
+    }
+    return { side, wing };
+  });
+
+  const carpet = { head: null, back: pivot("carpetBack", body) };
+  carpet.back.setEnabled(false);
+  const carpetDeck = pivot("carpetDeck", carpet.back);
+  add(MeshBuilder.CreateBox("carpetTrim", { width: 0.98, height: 0.024, depth: 1.54 }, scene), carpetDeck, "#ffd24c", true);
+  const carpetBase = add(MeshBuilder.CreateBox("carpetBase", { width: 0.88, height: 0.032, depth: 1.42 }, scene), carpetDeck, "#6a28a8");
+  carpetBase.position.y = 0.004;
+  const carpetInner = add(MeshBuilder.CreateBox("carpetInner", { width: 0.64, height: 0.036, depth: 1.1 }, scene), carpetDeck, "#c82368");
+  carpetInner.position.y = 0.006;
+  const carpetStar = add(MeshBuilder.CreateBox("carpetStar", { width: 0.34, height: 0.04, depth: 0.34 }, scene), carpetDeck, "#ffd24c", true);
+  carpetStar.position.y = 0.008;
+  carpetStar.rotation.y = Math.PI / 4;
+  const carpetGem = add(MeshBuilder.CreateBox("carpetGem", { width: 0.14, height: 0.044, depth: 0.14 }, scene), carpetDeck, "#48e5ff", true);
+  carpetGem.position.y = 0.01;
+  carpetGem.rotation.y = Math.PI / 4;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const tassel = add(MeshBuilder.CreateSphere(`carpetTassel${sx}_${sz}`, { diameter: 0.09, segments: 10 }, scene), carpetDeck, "#ffd24c", true);
+      tassel.position.set(sx * 0.49, -0.02, sz * 0.77);
+      tassel.scaling.set(0.75, 1.35, 0.75);
+    }
+  }
+
   /** Ring `count` pieces around a node, each on its own pivot turned to face outward along local +z. */
   const ring = (name, parent, count, from, to, make) => {
     for (let i = 0; i < count; i += 1) {
@@ -560,7 +639,7 @@ export function buildCostumes(scene, headNode, body, { arms, skin, hand }) {
   sticker.position.set(0.1, 0.1, 0.2);
   sticker.rotation.set(Math.PI / 2 - 0.5, 0.45, 0);
 
-  const outfits = { leaves, turkey, pilgrim, scarecrow, pie, elf, santa, reindeer, snowman, gingerbread, angel, police, hardhat };
+  const outfits = { leaves, turkey, pilgrim, scarecrow, pie, elf, santa, reindeer, snowman, gingerbread, angel, bat, carpet, police, hardhat };
   let worn = "none";
 
   return {
@@ -585,10 +664,11 @@ export function buildCostumes(scene, headNode, body, { arms, skin, hand }) {
       scarf.position.y = neck + 0.012;
       scarfTail.position.set(0.045 * wide, -0.042, section(neck - 0.13).front + 0.012);
       scarfTail.rotation.set(-0.12, 0, 0.12);
-      for (const { side, wing } of wings) {
+      for (const { side, wing } of [...wings, ...batWings]) {
         wing.position.set(wing.position.x, top - 0.1, -section(top - 0.1).back - 0.012);
         wing.rotation.z = side * 0.3;
       }
+      carpet.back.position.set(0, -0.02, 0);
       for (const { node: button, share } of [...coal, ...gumdrops]) {
         const y = hip + share * (top - hip);
         button.position.set(0, y, section(y).front + 0.004);
@@ -623,9 +703,14 @@ export function buildCostumes(scene, headNode, body, { arms, skin, hand }) {
         tailFan.rotation.x = -0.15 - 0.3 * run - 0.2 * air;
       } else if (worn === "santa") {
         santaCape.rotation.x = 0.1 + 0.25 * walk + 0.35 * run + 0.45 * air + Math.sin(time * 2.2) * 0.03;
-      } else if (worn === "angel") {
+      } else if (worn === "angel" || worn === "bat") {
+        const list = worn === "angel" ? wings : batWings;
         const flap = flying ? Math.sin(time * 18) * 0.7 : Math.sin(time * (air > 0.5 ? 12 : 3)) * (0.2 + 0.3 * air);
-        for (const { side, wing } of wings) wing.rotation.y = side * (0.55 + flap);
+        for (const { side, wing } of list) wing.rotation.y = side * (0.55 + flap);
+      } else if (worn === "carpet") {
+        carpetDeck.position.y = flying ? Math.sin(time * 6) * 0.045 : 0;
+        carpetDeck.rotation.z = flying ? Math.sin(time * 4) * 0.08 : 0;
+        carpetDeck.rotation.x = flying ? -0.1 : 0;
       }
     },
   };

@@ -11,7 +11,7 @@ export const GRAVITY = -24;
 export const MOVE_SPEED = 4.4;
 // Ground run on a rainbow stair. Jumps keep the normal air speed.
 export const STAIR_RUN = 1.3;
-/** On-foot sprint while Shift or the Sprint button is held. Jumps keep the walk launch. */
+/** On-foot sprint while Shift is held or the Sprint button is switched on. Jumps keep the walk launch. */
 const SPRINT = 1.75;
 const STEP_HEIGHT = 0.28;
 // Rainbow treads rise up to ~0.26, too close to STEP_HEIGHT for the step-up probe.
@@ -30,11 +30,14 @@ export const JUMP_SPEED = 7.6;
 // Second press in the air. Keeps some of the upward speed, then adds another hop.
 export const DOUBLE_JUMP_SPEED = 7.8;
 const DOUBLE_CARRY = 1.34;
-// Angel costume: the second press flies instead. Holds about level with a gentle bob, then drops.
+// Flying costumes (angel/bat wings and magic carpet): press jump in the air to fly,
+// hold jump to climb up, tap jump for a quick flap, or let go to gently float down.
 export const FLIGHT_SECONDS = 45;
-const FLY_SPEED = 6.2;
-const FLY_LIFT = 1.2;
 const FLY_BOB = 0.35;
+const FLIGHT_MODES = {
+  wings: { speed: 6.8, lift: 4.5, climb: 6.5, sink: -1.3, seconds: FLIGHT_SECONDS },
+  carpet: { speed: 10.0, lift: 5.5, climb: 9.0, sink: -0.9, seconds: 90 },
+};
 const TRICK_SECONDS = 0.5;
 const TRICKS = ["front", "back", "spin"];
 // Horizontal speed of a normal jump. With JUMP_SPEED this carries about 4.7m.
@@ -54,13 +57,13 @@ const PLUNGE_SPEED = 30;
 /** How fast the camera swings round behind the way the avatar faces. */
 const FOLLOW_TURN = 9;
 /**
- * Body yaw, in the same spirit as a city car's wheel. The turn rate builds up
- * (`BODY_STEER`, the same catch-up as `car.steer`), then the heading eases, and a
- * half-turn takes a short moment instead of popping on the first frame. Movement,
- * the camera follow rate, and driving (`carry`) are unchanged.
+ * Body yaw, using a critically damped spring so turns accelerate smoothly from rest,
+ * cruise up to `BODY_YAW_MAX`, and settle into the target heading without popping or
+ * overshooting. Movement, camera follow rate, and driving (`carry`) are unchanged.
  */
-const BODY_YAW_MAX = 5.4;
-const BODY_STEER = 8;
+const TURN_SMOOTH_TIME = 0.14;
+const BODY_YAW_MAX = 8.5;
+const TURN_COAST = 14;
 /** How fast the camera position catches up with where it should sit. */
 const FOLLOW_MOVE = 10;
 /** Wheel zoom: 0.38 steps out to FAR_VIEW, bigger steps in from NEAR_VIEW to CLOSE_VIEW, then into the head. */
@@ -157,6 +160,9 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
   const sight = new Vector3();
   const foot = new Vector3();
   const ray = new Ray(Vector3.Zero(), Vector3.Up(), 1);
+  const cameraBlockers = [];
+  let blockerMeshCount = -1;
+  let blockerScanTick = 0;
 
   let state = "IN_AIR";
   let yaw = heading;
@@ -172,16 +178,18 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
   /** Extra camera height and distance for the car you're in, eased in and out. */
   let viewLift = 0;
   let viewBack = 0;
+  let carryViewKey = null;
   let aimRaise = 0;
   let facing = heading;
   /** Signed yaw rate (rad/s) while the body steers toward a new heading. */
   let bodySteer = 0;
   let bodySteered = false;
+  let lastSteerTarget = null;
   let coyote = 0;
   let jumpBuffer = 0;
   let jumpQueued = 0;
   let airJumpLeft = false;
-  let canFly = false;
+  let flight = null;
   let flying = false;
   let flyTime = 0;
   let trick = null;
@@ -192,6 +200,8 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
   let airImpact = 0;
   let airTime = 0;
   let launched = true;
+  // A troll's knock: seconds left before air steering can slow the flight.
+  let knockLeft = 0;
   let stairRun = false;
   let airCarry = AIR_BOOST;
   let speedBoost = 1;
@@ -238,6 +248,8 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
   const stick = { x: 0, y: 0, active: false };
   /** The on-screen Sprint button. Shift is tracked in `keys`. */
   let sprintButton = false;
+  /** The on-screen Jump button held down (Space is tracked in `keys`). */
+  let jumpButton = false;
 
   const canvas = scene.getEngine().getRenderingCanvas();
   bindDesktop(canvas, keys, {
@@ -308,22 +320,51 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
   }
 
   /**
-   * Ease `facing` toward `target` the way a car's nose comes around: the yaw rate
-   * builds toward the error, and it can't spin faster than `BODY_YAW_MAX`.
+   * Ease `facing` toward `target` with a critically damped spring: velocity builds smoothly
+   * from zero, stays capped at `BODY_YAW_MAX`, and settles cleanly without overshooting.
    */
   function steerFacing(target, dt) {
     bodySteered = true;
-    const error = angleDelta(target, facing);
-    const want = clamp(error * 2.4, -BODY_YAW_MAX, BODY_YAW_MAX);
-    bodySteer += (want - bodySteer) * Math.min(1, dt * BODY_STEER);
-    let step = bodySteer * dt;
-    if (Math.abs(step) > Math.abs(error)) step = error;
+    lastSteerTarget = target;
+    if (dt <= 0) return;
+    let error = angleDelta(target, facing);
+    // Keep a nearly-180° turn committed to the side it is already sweeping toward.
+    if (Math.abs(error) > Math.PI - 0.18 && Math.abs(bodySteer) > 0.4) {
+      error = Math.sign(bodySteer) * Math.abs(error);
+    }
+    const maxChange = BODY_YAW_MAX * TURN_SMOOTH_TIME;
+    const clamped = clamp(error, -maxChange, maxChange);
+    const omega = 2 / TURN_SMOOTH_TIME;
+    const x = omega * dt;
+    const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    const temp = (bodySteer - omega * clamped) * dt;
+    bodySteer = clamp((bodySteer - omega * temp) * exp, -BODY_YAW_MAX, BODY_YAW_MAX);
+    const step = clamped * (1 - exp) + temp * exp;
+    if (step * error > 0 && Math.abs(step) >= Math.abs(error)) {
+      facing += error;
+      bodySteer = 0;
+      return;
+    }
     facing += step;
   }
 
   function coastFacing(dt) {
-    if (bodySteered) return;
-    bodySteer += (0 - bodySteer) * Math.min(1, dt * BODY_STEER);
+    if (bodySteered || bodySteer === 0 || dt <= 0) return;
+    bodySteer *= Math.exp(-TURN_COAST * dt);
+    if (Math.abs(bodySteer) < 0.02) {
+      bodySteer = 0;
+      return;
+    }
+    const step = bodySteer * dt;
+    if (lastSteerTarget !== null) {
+      const remain = angleDelta(lastSteerTarget, facing);
+      if (step * remain > 0 && Math.abs(step) >= Math.abs(remain)) {
+        facing += remain;
+        bodySteer = 0;
+        return;
+      }
+    }
+    facing += step;
   }
 
   function readWish() {
@@ -375,9 +416,13 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       stick.x = x;
       stick.y = y;
     },
-    /** Hold from the Sprint button. Shift is separate, so releasing one leaves the other. */
+    /** The Sprint button's on/off switch. Shift is separate, so releasing it leaves the switch on. */
     setSprinting(on) {
       sprintButton = Boolean(on);
+    },
+    /** True while the on-screen Jump button is held down, so touch players can fly upward. */
+    setJumpHeld(on) {
+      jumpButton = Boolean(on);
     },
     setAimRaise(share) {
       aimRaise = share;
@@ -385,6 +430,10 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
     /** Far enough into the head that the avatar should be hidden from this camera. */
     get inHead() {
       return headView > 0.75;
+    },
+    /** True while the camera is eased into (or easing out of) the head and needs the eye position. */
+    get lookingFromHead() {
+      return headView >= 0.001;
     },
     /** Eases the follow camera into the head at `eye` as you zoom all the way in. Call once the avatar is posed. */
     lookFromHead(eye) {
@@ -403,10 +452,10 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       keepAboveWater();
       camera.setTarget(sight.normalize().addInPlace(camera.position));
     },
-    /** Wearing the angel costume turns the double jump into flight. */
-    setAngelFlight(on) {
-      canFly = on;
-      if (!on) land();
+    /** Wearing a flying costume ("wings" or "carpet") turns the double jump into flight. */
+    setFlight(mode) {
+      flight = FLIGHT_MODES[mode] ?? null;
+      if (!flight) land();
     },
     get flying() {
       return flying;
@@ -443,8 +492,12 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       heldAngle = null;
       lookedAround = false;
       steerPause = 0;
+      carryViewKey = null;
+      viewLift = 0;
+      viewBack = 0;
       facing = nextHeading;
       bodySteer = 0;
+      lastSteerTarget = null;
       dip = 0;
       dipVel = 0;
       groundPad = null;
@@ -462,6 +515,23 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       eased.x *= 0.2;
       eased.z *= 0.2;
       controller.setVelocity(eased);
+    },
+    /** A troll knocks you flying at (x, y, z) m/s with a flip. Air steering can't slow it for `seconds`. */
+    knock(x, y, z, seconds) {
+      land();
+      leaveWater();
+      eased.set(x, y, z);
+      controller.setVelocity(eased);
+      state = "START_JUMP";
+      launched = true;
+      airJumpLeft = false;
+      stairRun = false;
+      coyote = 0;
+      jumpQueued = 0;
+      jumpBuffer = 0;
+      ridePad = null;
+      knockLeft = seconds;
+      beginTrick();
     },
     /** The long fall off the course: no steering, and it passes through any pads below. */
     plunge(dt) {
@@ -504,7 +574,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       };
     },
     /** Hangs the capsule center at `spot` (a zipline): no gravity, no steering, the camera follows. */
-    /** `view` ({ lift, back }) raises and pulls the camera back, for tall or long cars. */
+    /** `view` ({ lift, back, maxDistance, minDistance, yaw, maxPitch, thirdPerson, key }) tunes camera framing. */
     carry(dt, spot, nextFacing, view = null) {
       land();
       leaveWater();
@@ -525,8 +595,23 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       // Ride headings (car, zipline, tower) already turn on their own. Stay glued to them.
       facing = lerpAngle(facing, nextFacing, 1 - Math.exp(-10 * dt));
       bodySteer = 0;
+      lastSteerTarget = null;
       if (!dragging) steerPause = Math.max(0, steerPause - dt);
-      if (!dragging && steerPause <= 0) yaw = lerpAngle(yaw, facing, 1 - Math.exp(-FOLLOW_TURN * dt));
+      const nextKey = view?.key ?? null;
+      if (nextKey !== carryViewKey) {
+        carryViewKey = nextKey;
+        if (nextKey) {
+          lookedAround = false;
+          steerPause = 0;
+          if (view.maxPitch != null && pitch > view.maxPitch) pitch = view.maxPitch;
+          if (view.thirdPerson && headView > 0.5) headView = 0.5;
+        }
+      }
+      if (view?.yaw != null) {
+        if (!dragging && steerPause <= 0 && !lookedAround) yaw = lerpAngle(yaw, view.yaw, 1 - Math.exp(-FOLLOW_TURN * dt));
+      } else if (!dragging && steerPause <= 0) {
+        yaw = lerpAngle(yaw, facing, 1 - Math.exp(-FOLLOW_TURN * dt));
+      }
       aim = yaw;
       followCamera(dt, view);
       return {
@@ -550,11 +635,13 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       };
     },
     update(dt, allowInput) {
+      carryViewKey = null;
       bodySteered = false;
       mute = Math.max(0, mute - dt);
       tickBoost(dt);
       trickFresh = false;
       jumpBuffer = Math.max(0, jumpBuffer - dt);
+      knockLeft = state === "ON_GROUND" ? 0 : Math.max(0, knockLeft - dt);
       if (!allowInput) {
         land();
         jumpBuffer = 0;
@@ -712,26 +799,28 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
         } else {
           if (flying) {
             flyTime += dt;
-            // Another press while flying lets go and drops you.
             if (allowInput && jumpQueued > 0) {
+              // Tapping jump while flying flaps upward instead of dropping you.
               takeQueuedJump();
-              land();
-            } else if (flyTime >= FLIGHT_SECONDS) land();
+              next.y = Math.max(next.y, flight.climb);
+            }
+            if (!flight || flyTime >= flight.seconds) land();
           }
           if (flying) {
-            const hover = Math.sin(flyTime * 2.4) * FLY_BOB;
-            next.y += (hover - next.y) * (1 - Math.exp(-6 * dt));
+            const rising = allowInput && (keys.has("jump") || jumpButton);
+            const targetY = rising ? flight.climb : flight.sink + Math.sin(flyTime * 2.4) * FLY_BOB;
+            next.y += (targetY - next.y) * (1 - Math.exp(-6 * dt));
             const glide = 1 - Math.exp(-4 * dt);
-            next.x += ((wish.x * FLY_SPEED) / MOVE_SPEED - next.x) * glide;
-            next.z += ((wish.z * FLY_SPEED) / MOVE_SPEED - next.z) * glide;
+            next.x += ((wish.x * flight.speed) / MOVE_SPEED - next.x) * glide;
+            next.z += ((wish.z * flight.speed) / MOVE_SPEED - next.z) * glide;
           } else {
             next.y += GRAVITY * dt;
-            const blend = 1 - Math.exp(-5.5 * dt);
+            const blend = knockLeft > 0 ? 0 : 1 - Math.exp(-5.5 * dt);
             next.x += (wish.x * airCarry - next.x) * blend;
             next.z += (wish.z * airCarry - next.z) * blend;
           }
-          if (allowInput && jumpQueued > 0 && airJumpLeft && launched && canFly) {
-            // Drop any extra buffered press so it can't end the flight on the next frame.
+          if (allowInput && jumpQueued > 0 && airJumpLeft && launched && flight) {
+            // Drop any extra buffered press so it doesn't fire a second flap right away.
             jumpQueued = 0;
             jumpBuffer = 0;
             flying = true;
@@ -741,7 +830,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
             coyote = 0;
             trick = null;
             trickTime = 0;
-            next.y = Math.max(next.y, FLY_LIFT);
+            next.y = Math.max(next.y, flight.lift);
             doubleJumped = true;
             hooks.onFly?.(true);
           }
@@ -1034,6 +1123,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
     swim.stuck = 0;
     facing = Math.atan2(dir.x, dir.z);
     bodySteer = 0;
+    lastSteerTarget = null;
     controller.setVelocity(Vector3.Zero());
     return true;
   }
@@ -1132,19 +1222,22 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
   function followCamera(dt, view = null) {
     foot.set(position.x, position.y - FOOT_OFFSET, position.z);
     const lift = view?.lift ?? 0;
-    const back = view?.back ?? 0;
-    viewLift += (lift - viewLift) * Math.min(1, dt * 4);
-    viewBack += (back - viewBack) * Math.min(1, dt * 4);
-    headView += ((inHead ? 1 : 0) - headView) * Math.min(1, dt * 6);
+    const back = view?.maxDistance != null ? Math.min(0, view.maxDistance - distance) : (view?.back ?? 0);
+    const viewEase = 1 - Math.exp(-4 * dt);
+    viewLift += (lift - viewLift) * viewEase;
+    viewBack += (back - viewBack) * viewEase;
+    const wantHead = inHead && !view?.thirdPerson;
+    headView += ((wantHead ? 1 : 0) - headView) * (1 - Math.exp(-6 * dt));
     look.set(position.x, foot.y + 1.05 + viewLift, position.z);
-    distance += viewBack;
+    const savedDist = distance;
+    distance = Math.max(0.9, savedDist + viewBack);
     cameraOffset(desiredCam, look);
-    distance -= viewBack;
     const follow = 1 - Math.exp(-FOLLOW_MOVE * dt);
     camHold.x += (desiredCam.x - camHold.x) * follow;
     camHold.y += (desiredCam.y - camHold.y) * follow;
     camHold.z += (desiredCam.z - camHold.z) * follow;
-    placeCamera(scene, camera, camHold, look, ray, dip);
+    placeCamera(scene, camera, camHold, look, ray, dip, view);
+    distance = savedDist;
   }
 
   function queueJump() {
@@ -1192,7 +1285,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
     trickFresh = true;
   }
 
-  function placeCamera(scene, camera, hold, focus, cameraRay, dipAmount) {
+  function placeCamera(scene, camera, hold, focus, cameraRay, dipAmount, view = null) {
     const dx = hold.x - focus.x;
     const dy = hold.y - focus.y;
     const dz = hold.z - focus.z;
@@ -1200,9 +1293,36 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
     cameraRay.origin.copyFrom(focus);
     cameraRay.direction.set(dx / dist, dy / dist, dz / dist);
     cameraRay.length = dist;
-    const hit = scene.pickWithRay(cameraRay, (mesh) => mesh.metadata?.blocksCamera);
-    if (hit?.hit && hit.distance > 0.4 && hit.distance < dist - 0.3) {
-      const keep = Math.max(Math.min(1.5, dist), hit.distance - 0.35);
+    blockerScanTick += 1;
+    // Walking every mesh is costly in the city. Rescan when the scene grows, and only
+    // occasionally otherwise so a mesh that starts blocking the camera is still found.
+    if (scene.meshes.length !== blockerMeshCount || blockerScanTick >= 180) {
+      blockerMeshCount = scene.meshes.length;
+      blockerScanTick = 0;
+      cameraBlockers.length = 0;
+      for (let i = 0; i < scene.meshes.length; i += 1) {
+        const mesh = scene.meshes[i];
+        if (mesh.metadata?.blocksCamera) cameraBlockers.push(mesh);
+      }
+    }
+    const minKeep = view?.minDistance ?? 1.5;
+    const hitMin = view?.minDistance != null ? 0.2 : 0.4;
+    let closest = Infinity;
+    for (let i = 0; i < cameraBlockers.length; i += 1) {
+      const mesh = cameraBlockers[i];
+      // City walls use invisible collision boxes, and those still have to keep the camera out.
+      if (!mesh || mesh.isDisposed() || !mesh.isEnabled(true) || !mesh.subMeshes?.length || !mesh.metadata?.blocksCamera) continue;
+      const bi = mesh.getBoundingInfo();
+      if (!bi) continue;
+      const sphere = bi.boundingSphere;
+      // Babylon reports no sphere hit when the look point is already inside the wall volume.
+      const reach = sphere.radiusWorld;
+      if (Vector3.DistanceSquared(cameraRay.origin, sphere.centerWorld) > reach * reach && !cameraRay.intersectsSphere(sphere)) continue;
+      const info = cameraRay.intersectsMesh(mesh, false);
+      if (info.hit && info.distance > hitMin && info.distance < closest) closest = info.distance;
+    }
+    if (closest < dist - 0.3) {
+      const keep = Math.max(Math.min(minKeep, dist), closest - 0.3);
       camera.position.set(
         focus.x + cameraRay.direction.x * keep,
         focus.y + cameraRay.direction.y * keep - dipAmount,
@@ -1212,7 +1332,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       camera.position.set(hold.x, hold.y - dipAmount, hold.z);
     }
     keepAboveWater();
-    camera.setTarget(raisedAim(focus));
+    camera.setTarget(view?.yaw != null ? aimPoint.copyFrom(focus) : raisedAim(focus));
   }
 
   function keepAboveWater() {
@@ -1247,6 +1367,7 @@ function bindDesktop(canvas, keys, handlers) {
         pressed.set(event.code || event.key, action);
         keys.add(action);
       }
+      if (isJump) keys.add("jump");
       if (isJump && !event.repeat) handlers.onJump();
     },
     { capture: true },
@@ -1259,6 +1380,7 @@ function bindDesktop(canvas, keys, handlers) {
         shifts.delete(shift);
         if (shifts.size === 0) keys.delete("sprint");
       }
+      if (event.code === "Space" || event.key === " ") keys.delete("jump");
       const action = pressed.get(event.code || event.key) ?? actionFor(event);
       pressed.delete(event.code || event.key);
       if (action && ![...pressed.values()].includes(action)) keys.delete(action);

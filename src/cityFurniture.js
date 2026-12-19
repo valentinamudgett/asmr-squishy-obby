@@ -447,6 +447,32 @@ export function frame(ctx, x, z, ry, y0) {
       const [wx, wz] = world(lx, lz);
       return frame(ctx, wx, wz, ry + dry, y0);
     },
+    /** Registers an interactive activity spot (sit, sleep, toilet, shower, bath, treadmill, etc.) in local coords. */
+    spot(kind, lx, y, lz, o = {}) {
+      if (!ctx.spot) return;
+      const [wx, wz] = world(lx, lz);
+      const [elx, elz] = o.exit ?? [lx, lz - 0.85];
+      const [exitX, exitZ] = world(elx, elz);
+      ctx.spot({
+        kind,
+        x: wx,
+        y: y0 + y,
+        z: wz,
+        heading: ry + (o.dry ?? Math.PI),
+        exitX,
+        exitY: y0,
+        exitZ,
+        reach: o.reach ?? 1.55,
+        headY: o.headY != null ? y0 + o.headY : undefined,
+        floorY: y0,
+      });
+    },
+    /** Places a standalone pickupable prop at local coords (lx, y, lz). */
+    pickup(kind, lx, y, lz) {
+      if (!ctx.pickup) return;
+      const [wx, wz] = world(lx, lz);
+      ctx.pickup(kind, wx, y0 + y, wz);
+    },
   };
 }
 
@@ -491,6 +517,10 @@ export function sofa(p, o = {}) {
     if (!p.low && inner > 2.2) p.box(0.38, 0.36, 0.11, shift, seatTop + 0.19, d / 2 - 0.4, pillows[1] ?? pillows[0], { rx: -0.3 });
   }
   p.solid(w, 0.5, d, 0, 0.25, 0);
+  for (let i = 0; i < n; i += 1) {
+    const cx = shift - inner / 2 + cw * (i + 0.5);
+    p.spot("sit", cx, seatTop - 0.45, -0.1, { exit: [cx, -d / 2 - 0.55], reach: 1.5 });
+  }
 }
 
 export function sectional(p, o = {}) {
@@ -530,6 +560,7 @@ export function armchair(p, o = {}) {
     for (const x of [-0.34, 0.34]) p.box(0.14, 0.26, 0.82, x, 0.47, 0, fabric);
   }
   p.solid(0.8, 0.5, 0.8, 0, 0.25, 0);
+  p.spot("sit", 0, (o.wood ? 0.4 : 0.46) - 0.45, -0.05, { exit: [0, -0.95], reach: 1.45 });
 }
 
 export function chair(p, x, z, ry, hex) {
@@ -539,6 +570,7 @@ export function chair(p, x, z, ry, hex) {
   q.box(0.46, 0.06, 0.46, 0, 0.46, 0, seat);
   for (const lx of [-0.2, 0.2]) for (const lz of [-0.2, 0.2]) q.box(0.035, 0.44, 0.035, lx, 0.22, lz, th.woodDark);
   q.box(0.44, 0.46, 0.05, 0, 0.74, 0.21, seat, { rx: -0.08 });
+  q.spot("sit", 0, 0.04, 0, { exit: [0, 0.65], reach: 1.25 });
 }
 
 export function stool(p, x, z, hex) {
@@ -548,6 +580,7 @@ export function stool(p, x, z, hex) {
   q.cyl(0.04, 0.04, 0.7, 0, 0.36, 0, th.metal, { tess: 6 });
   q.ring(0.32, 0.02, 0, 0.28, 0, th.metal);
   q.cyl(0.36, 0.38, 0.02, 0, 0.01, 0, th.metal, { tess: 16 });
+  q.spot("sit", 0, 0.32, 0, { dry: 0, exit: [0, -0.65], reach: 1.25 });
 }
 
 export function cinemaSeats(p, o = {}) {
@@ -570,6 +603,7 @@ export function cinemaSeats(p, o = {}) {
       p.box(0.66, 0.12, 0.6, x, rise + 0.47, z - 0.04, shade(th.velvet, 0.08));
       p.box(0.7, 0.62, 0.18, x, rise + 0.7, z + 0.3, th.velvet, { rx: -0.15 });
       p.box(0.12, 0.22, 0.75, x - 0.41, rise + 0.52, z, "#1d1f24");
+      p.spot("sit", x, rise + 0.08, z - 0.04, { exit: [x, z - 0.85], reach: 1.4 });
     }
     p.box(0.12, 0.22, 0.75, rowW / 2 - 0.05 + 0.04, rise + 0.52, z, "#1d1f24");
     p.solid(rowW, 0.45, 0.75, 0, rise + 0.225, z);
@@ -586,6 +620,7 @@ export function lounger(p) {
   p.box(0.62, 0.08, 0.68, 0, 0.58, 0.52, "#fbfaf6", { rx: -0.6 });
   if (!p.low) p.box(0.4, 0.1, 0.2, 0, 0.78, 0.7, th.accent, { rx: -0.6 });
   p.solid(0.66, 0.4, 1.85, 0, 0.2, 0);
+  p.spot("sit", 0, 0.0, -0.1, { exit: [0.85, -0.1], reach: 1.5 });
 }
 
 /* ------------------------------------------------------------------ tables and decor */
@@ -639,6 +674,7 @@ export function coffeeTable(p, o = {}) {
     vase(p, 0.08, 0.425, -0.05, { hex: "#f4f1ea" });
     if (!p.low) books(p, -w * 0.22, 0.425, 0.1, 2);
     p.solid(w * 0.9, 0.44, w * 0.9, 0, 0.22, 0);
+    p.pickup(Math.abs(Math.round(p.x + p.z)) % 2 ? "mug" : "remote", -w * 0.12, 0.425, -w * 0.22);
     return;
   }
   const d = 0.62;
@@ -651,6 +687,7 @@ export function coffeeTable(p, o = {}) {
     p.cyl(0.22, 0.2, 0.05, -w * 0.2, 0.15, 0, "#c9b28c", { tess: 10 });
   }
   p.solid(w, 0.44, d, 0, 0.22, 0);
+  p.pickup(Math.abs(Math.round(p.x * 3 + p.z)) % 2 ? "remote" : "mug", 0.0, 0.435, -0.14);
 }
 
 export function mediaWall(p, o = {}) {
@@ -789,6 +826,7 @@ export function desk(p, o = {}) {
   else tableLamp(p, w / 2 - 0.18, 0.76, 0.12);
   chair(p, 0, -0.55, Math.PI, o.gamer ? "#e23b4a" : th.fabric2);
   p.solid(w, 0.76, 0.62, 0, 0.38, 0);
+  p.pickup(o.gamer ? "phone" : "book", -w / 2 + 0.24, 0.76, -0.1);
 }
 
 export function pendant(p, x, z, ceil, y, o = {}) {
@@ -857,6 +895,7 @@ export function diningSet(p, o = {}) {
     }
     p.solid(len, 0.78, d, 0, 0.39, 0);
   }
+  p.pickup("bowl", 0.32, 0.775, 0);
   const kind = o.chandelier ?? "linear";
   if (kind === "none") return;
   const ctx = p.ctx;
@@ -906,6 +945,11 @@ export function bed(p, o = {}) {
     }
   }
   p.solid(w + 0.1, 0.62, l, 0, 0.31, cz);
+  const bedExitX = w / 2 + 0.65;
+  p.spot("sleep", 0, 0.62, cz - 0.1, { exit: [bedExitX, cz - 0.1], reach: Math.max(1.75, w / 2 + 0.85) });
+  if (o.nightstands !== false) {
+    p.pickup(o.kid ? "teddy" : "phone", -(w / 2 + 0.38), 0.56, back - 0.36);
+  }
 }
 
 /* ------------------------------------------------------------------ kitchen */
@@ -992,6 +1036,7 @@ export function island(p, o = {}) {
   const pendants = len > 2 ? [-len / 3, 0, len / 3] : [-len / 4, len / 4];
   for (const x of pendants) pendant(p, x, 0.05, ceil, Math.min(ceil - 0.5, 1.95), { kind: th.fam === "night" || th.fam === "walnut" ? "globe" : "drum", hex: th.metal });
   p.solid(len + 0.1, 0.95, 1.05, 0, 0.475, 0);
+  p.pickup("apple", 0, 0.95, -0.18);
 }
 
 /* ------------------------------------------------------------------ bathroom */
@@ -1016,6 +1061,7 @@ export function vanity(p, o = {}) {
     p.box(0.25, 0.08, 0.15, -w / 2 + 0.16, 0.93, 0.12, th.towel);
   }
   p.solid(w, 0.9, 0.5, 0, 0.45, 0);
+  p.pickup("soap", w / 2 - 0.2, 0.89, -0.14);
 }
 
 export function toilet(p) {
@@ -1025,6 +1071,7 @@ export function toilet(p) {
   p.cyl(0.38, 0.38, 0.04, 0, 0.42, -0.02, "#f4f4f4", { tess: 16, sz: 1.3 });
   p.box(0.06, 0.02, 0.03, 0.14, 0.76, 0.17, "#c9ced4");
   p.solid(0.44, 0.44, 0.7, 0, 0.22, 0);
+  p.spot("toilet", 0, 0.0, -0.02, { exit: [0, -0.78], reach: 1.45 });
 }
 
 export function shower(p) {
@@ -1040,17 +1087,19 @@ export function shower(p) {
   p.cyl(0.06, 0.06, 0.08, 0, 1.1, 0.46, th.metal, { tess: 8, rx: Math.PI / 2 });
   p.cyl(0.08, 0.08, 0.005, 0, 0.053, 0, "#9aa0a8", { tess: 10 });
   p.solid(0.06, 2, 0.98, -0.48, 1, 0);
+  p.spot("shower", 0, 0.05, 0.05, { exit: [-0.15, -0.92], reach: 1.65, headY: 2.0 });
 }
 
 export function tub(p, o = {}) {
   const th = p.th;
   const l = o.l ?? 1.7;
   p.cyl(0.8, 0.74, 0.56, 0, 0.28, 0, "#ffffff", { tess: 24, sx: l / 0.8 });
-  p.cyl(0.66, 0.66, 0.02, 0, 0.5, 0, "#bfe8f5", { tess: 24, sx: (l - 0.16) / 0.66, glow: 0.15 });
+  p.cyl(0.66, 0.66, 0.02, 0, 0.558, 0, "#bfe8f5", { tess: 24, sx: (l - 0.16) / 0.66, glow: 0.15 });
   p.cyl(0.04, 0.05, 0.9, l / 2 - 0.15, 0.45, 0.42, th.metal, { tess: 8 });
   p.cyl(0.03, 0.03, 0.22, l / 2 - 0.15, 0.88, 0.32, th.metal, { tess: 6, rx: Math.PI / 2 });
   if (!p.low) p.box(0.5, 0.06, 0.3, -l / 2 + 0.4, 0.59, 0.25, th.towel, { ry: 0.2 });
   p.solid(l, 0.56, 0.8, 0, 0.28, 0);
+  p.spot("bath", -l * 0.1, -0.08, 0, { dry: Math.PI / 2, exit: [0, -0.88], reach: 1.65 });
 }
 
 export function towel(p, x, z) {
@@ -1374,6 +1423,7 @@ export function treadmill(p) {
   p.box(0.8, 0.25, 0.12, 0, 1.38, -0.88, "#2a2c31", { rx: -0.4 });
   p.box(0.4, 0.14, 0.01, 0, 1.4, -0.95, "#59f3ff", { glow: 0.7, rx: -0.4 });
   p.solid(0.8, 1.4, 0.2, 0, 0.7, -0.82);
+  p.spot("treadmill", 0, 0.17, 0.1, { exit: [0, 1.15], reach: 1.65 });
 }
 
 export function weights(p) {
@@ -1389,6 +1439,8 @@ export function weights(p) {
     }
   }
   p.solid(1.4, 0.9, 0.4, 0, 0.45, 0);
+  p.spot("weights", 0, 0, -0.75, { dry: 0, exit: [0, -0.95], reach: 1.65 });
+  p.pickup("dumbbell", 0, 0.87, -0.02);
 }
 
 export function deskCart(p) {

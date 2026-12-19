@@ -260,7 +260,8 @@ export function createCities(scene, lavaY, sky, ridge) {
         if (mode === "newyork") showNewYork();
         else showHollywood();
       }
-      if (ocean.mesh.isEnabled()) ocean.update(time, seen);
+      // City time hides the course sea without switching it off. Don't rebuild a hidden swell.
+      if (ocean.mesh.isEnabled() && ocean.mesh.visibility > 0.02) ocean.update(time, seen);
       if (boats.root.isEnabled(false)) boats.update(time);
       if (mode === "newyork") aimPhoto();
     },
@@ -765,6 +766,7 @@ function buildOcean(scene, parent, y) {
   const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
   const base = Float32Array.from(positions);
   const normals = new Float32Array(base.length);
+  let oceanPhase = -1;
   const indices = mesh.getIndices();
   const waves = oceanTexture(scene);
   waves.uScale = size / 42;
@@ -802,6 +804,9 @@ function buildOcean(scene, parent, y) {
     update(time, seen) {
       waves.uOffset = time * 0.012;
       waves.vOffset = time * 0.007;
+      // The swell is slow. Rebuilding every vertex and normal every frame is what makes the sea hitch.
+      if (oceanPhase === (time * 30 | 0)) return;
+      oceanPhase = time * 30 | 0;
       // From high up the sea washes out paler, so it reads as far below instead of close.
       const haze = smoothstep(15, 150, seen);
       Color3.LerpToRef(colors.emissive, colors.far, haze * 0.8, material.emissiveColor);

@@ -83,7 +83,6 @@ export const HAIR_STYLES = [
   { id: "scrunchie", label: t("hair.scrunchie") },
   { id: "messybun", label: t("hair.messybun") },
   { id: "braidwaves", label: t("hair.braidwaves") },
-  { id: "fluffycurls", label: t("hair.fluffycurls") },
   { id: "pinkflower", label: t("hair.pinkflower") },
   { id: "orangeflower", label: t("hair.orangeflower") },
   { id: "curlybuns", label: t("hair.curlybuns") },
@@ -230,9 +229,7 @@ export function cleanLook(data) {
   if (AGES.some((age) => age.id === data.age)) look.age = data.age;
   if (SHAPES.some((shape) => shape.id === data.shape)) look.shape = data.shape;
   if (HANDS.some((hand) => hand.id === data.hands)) look.hands = data.hands;
-  // The face maker is gone. A saved "custom" face falls back to glam, the free preset.
-  if (data.face === CUSTOM_FACE) look.face = "glam";
-  else if (FACES.some((face) => face.id === data.face)) look.face = data.face;
+  if (data.face === CUSTOM_FACE || FACES.some((face) => face.id === data.face)) look.face = data.face;
   look.faceParts = cleanFaceParts(data.faceParts);
   if (data.hairColor === "rainbow" || isHex(data.hairColor)) look.hairColor = data.hairColor.toLowerCase();
   if (data.outfit === CUSTOM_OUTFIT || OUTFITS.some((outfit) => outfit.id === data.outfit)) look.outfit = data.outfit;

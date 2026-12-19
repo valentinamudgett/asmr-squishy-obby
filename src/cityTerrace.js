@@ -2,8 +2,9 @@
  * Rooms that belong only to the Terrace mansion (man-terrace). Other home styles never call these.
  * Placement uses the interior frame: x across, z back, y up from that room's floor.
  */
-import { Color3, DynamicTexture, Quaternion, StandardMaterial } from "@babylonjs/core";
+import { Color3, DynamicTexture, Quaternion, StandardMaterial, Texture, TransformNode } from "@babylonjs/core";
 import * as F from "./cityFurniture.js";
+import { createKit } from "./cityProps.js";
 import { placeCartModels } from "./cityGarageCarts.js";
 
 const WOOD = "#c4a574";
@@ -31,7 +32,7 @@ export function applyTerraceLayout(layout, style) {
   if (style.id !== "man-terrace") return layout;
   layout.levels = [{ y: 0, h: 3.4 }, { y: 3.7, h: 3.1 }, { y: -3.9, h: 3.2 }];
   layout.rooms = [
-    room("entrance", "entrance", "foyer", 0, -5, -10, 5, -2, { tall: true, noWindows: true, floor: ["travertine", "#d9be9c", "#c2a37e"], skylight: [-2.8, -5.6, 2.0, -2.5] }),
+    room("entrance", "entrance", "foyer", 0, -5, -10, 5, -2, { tall: true, noWindows: true, floor: ["marble", "#f3eee6", "#dfd7ca"], skylight: [-2.8, -5.8, 1.6, -2.8] }),
     room("living", "living", "living", 0, -5, -2, 6, 12, { tall: true, shift: [11, 2] }),
     room("kitchen", "kitchen", "kitchen", 0, -16, 0, -5, 12, { noWindows: true, floor: ["marble", "#ece4d8", "#dfd5c6"] }),
     room("pantry", "hall", "kitchen", 0, -18.8, 1.6, -16, 4.4, { noWindows: true, floor: ["marble", "#f2eee6", "#dcd4c6"] }),
@@ -91,7 +92,13 @@ export function applyTerraceLayout(layout, style) {
   ];
   layout.glass = { entrance: ["z0"], living: ["z1"], dining: ["z1"], main: ["z1"] };
   layout.slide = null;
-  layout.roof = null;
+  layout.roof = {
+    y: 7.1,
+    under: 6.8,
+    penthouse: true,
+    rects: [[5.5, -10, 23, 6.5]],
+    edges: [[5.5, -10, 23, -10], [23, -10, 23, 6.5], [5.5, 6.5, 23, 6.5], [5.5, -10, 5.5, 6.5]],
+  };
   // The round glass elevator rides straight up the middle of the stair.
   layout.elevator = {
     x0: TANK.x - 0.8,
@@ -103,6 +110,7 @@ export function applyTerraceLayout(layout, style) {
       { y: -3.9, side: "x1", label: "B", nameKey: "lift.basement" },
       { y: 0, side: "x1", label: "1", nameKey: "lift.ground", start: true },
       { y: 3.7, side: "x1", label: "2", nameKey: "lift.upper" },
+      { y: 7.1, side: "x1", label: "R", nameKey: "lift.roof" },
     ],
   };
   // Nearly a full turn round the elevator: it starts north-east of the elevator, winds round the
@@ -732,7 +740,14 @@ function pantry(r, api) {
   p.box(dw, 0.008, 0.18, dc, 0.004, 0, "#242220"); // slim threshold
 
   const leafW = 0.785, leafH = dh - fw;
-  const drawLeaf = (lf, dir, withHandle) => {
+  const scene = K.parent.getScene();
+  const makeLeaf = (lx, lz, dir, openDelta) => {
+    const [wx, wz] = p.world(lx, lz);
+    const node = new TransformNode("terrace-pantry-leaf", scene);
+    node.parent = api.animNode;
+    node.position.set(wx, r.y, wz);
+    node.rotation.y = -Math.PI / 2;
+    const lf = createKit(scene, node, api.mats);
     const cx = dir * (leafW / 2);
     const st = 0.032, fd = 0.045;
     lf.box(st, leafH, fd, dir * (st / 2), leafH / 2, 0, BLK);
@@ -741,17 +756,22 @@ function pantry(r, api) {
     lf.box(leafW, 0.035, fd, cx, leafH - 0.0175, 0, BLK);
     for (const my of [0.75, 1.50, 2.25]) lf.box(leafW - st * 2, 0.022, fd, cx, my, 0, BLK);
     lf.box(leafW - st * 2, leafH - 0.075, 0.012, cx, leafH / 2, 0, null, { material: fluted });
-    if (withHandle) lf.box(0.068, 0.36, 0.075, dir * (leafW - 0.045), 1.04, 0, BLK);
+    lf.box(0.068, 0.36, 0.075, dir * (leafW - 0.045), 1.04, 0, BLK);
+    return { node, baseRy: -Math.PI / 2, openDelta };
   };
-  // Left leaf (closed), hinged at lx = dc - dw/2 + fw.
-  const [lxH, lzH] = p.world(dc - dw / 2 + fw, 0.01);
-  drawLeaf(F.frame(ctx, lxH, lzH, -Math.PI / 2, r.y), 1, true);
-  // Solid collider on closed left leaf, leaving ~0.82 m clear walkable opening on the right half.
-  p.solid(0.66, leafH, 0.08, -0.31, leafH / 2, 0.01);
-
-  // Right leaf (swung open inward ~84 deg), hinged at lx = dc + dw/2 - fw.
-  const [rxH, rzH] = p.world(dc + dw / 2 - fw, 0.045);
-  drawLeaf(F.frame(ctx, rxH, rzH, -Math.PI / 2 + (84 * Math.PI) / 180, r.y), -1, false);
+  const swing = (84 * Math.PI) / 180;
+  const leftLeaf = makeLeaf(dc - dw / 2 + fw, 0.01, 1, -swing);
+  const rightLeaf = makeLeaf(dc + dw / 2 - fw, 0.01, -1, swing);
+  api.addDoor({
+    axis: "z",
+    line: -16.0,
+    c: 3.0 + dc,
+    w: dw,
+    y: r.y,
+    h: dh,
+    fixedSwing: true,
+    leaves: [leftLeaf, rightLeaf],
+  });
 
   // ---- 2. Warm honey-oak ceiling, recessed downlights & wood-grain wall paneling ----
   p.box(2.64, 0.05, 2.64, 0, 3.04, 1.40, "#c89d72", { glow: 0.44 });
@@ -1072,6 +1092,7 @@ function bedB(r, api) {
   const stool = spot(api, 5.9, 6.4, 0, r);
   stool.cyl(0.32, 0.32, 0.08, 0, 0.42, 0, BLUSH, { tess: 10 });
   stool.cyl(0.04, 0.04, 0.4, 0, 0.2, 0, "#e6c56a", { tess: 6 });
+  stool.spot("sit", 0, 0.01, 0, { dry: -Math.PI / 2, exit: [0.65, 0], reach: 1.3 });
   F.dresser(spot(api, 5.5, 8.2, -Math.PI / 2, r), { w: 0.9, mirror: false });
   const ch = spot(api, 7.2, 6.2, 0, r);
   ch.cyl(0.02, 0.02, 0.4, 0, r.h - 0.25, 0, "#d4af37", { tess: 4 });
@@ -1133,6 +1154,7 @@ function bedD(r, api) {
   bench.box(1.2, 0.06, 0.32, 0, 0.48, 0, "#e7d3c4");
   for (const x of [-0.5, 0.5]) bench.box(0.06, 0.4, 0.32, x, 0.2, 0, WOOD);
   bench.solid(1.3, 0.5, 0.42, 0, 0.25, 0);
+  bench.spot("sit", 0, 0.06, 0, { exit: [0, -0.75], reach: 1.4 });
   F.wallArt(spot(api, -4.7, 6.4, -Math.PI / 2, r), { w: 1.3, h: 0.8, y: 1.7, motif: "skyline" });
   for (const x of [-3.9, -3.5, -3.1]) F.pendant(spot(api, x, 6.4, 0, r), 0, 0, r.h, r.h - 0.7, { kind: "globe" });
   F.lounger(spot(api, 0.6, 6.2, Math.PI / 2, r));
@@ -1416,41 +1438,39 @@ function armChair(p) {
   p.solid(0.56, 0.7, 0.52, 0, 0.35, 0);
 }
 
-/** Terracotta courtyard fountain: quatrefoil basin, scalloped middle bowl, small upper bowl, finial. */
+/** Modern dark-basalt architectural tiered fountain: clean low basin, cantilevered stone discs, warm LED glow. */
 function tieredFountain(p) {
-  const clay = "#c47858";
-  const clayDark = "#a85a3c";
-  const water = "#8fd4ee";
-  p.cyl(1.35, 1.15, 0.26, 0, 0.15, 0, clay, { tess: 20 });
+  const basalt = "#2b2d31";
+  const basaltHi = "#3d4046";
+  const stone = "#c9c2b8";
+  const bronze = "#b8955c";
+  const water = "#7fd0eb";
+  const led = "#ffe0ad";
+  // Low circular basalt basin with recessed bronze shadow base and warm under-glow.
+  p.cyl(1.12, 1.06, 0.05, 0, 0.025, 0, "#1d1e21", { tess: 24 });
+  p.ring(1.16, 0.018, 0, 0.045, 0, led, { glow: 0.9 });
+  p.cyl(1.24, 1.24, 0.24, 0, 0.16, 0, basalt, { tess: 24 });
+  p.ring(1.22, 0.024, 0, 0.28, 0, basaltHi);
+  p.cyl(1.12, 1.12, 0.03, 0, 0.265, 0, water, { alpha: 0.58, glow: 0.36, tess: 20 });
+  p.ring(0.56, 0.016, 0, 0.275, 0, led, { alpha: 0.7, glow: 0.95 });
+  // Sleek tapered honed-stone & basalt center column.
+  p.cyl(0.19, 0.22, 0.62, 0, 0.58, 0, basaltHi, { tess: 16 });
+  // Middle cantilevered flat stone/basalt water disc (aligned with fountainDrips r = 0.44, y = 0.92).
+  p.cyl(0.84, 0.78, 0.09, 0, 0.92, 0, stone, { tess: 22 });
+  p.ring(0.84, 0.018, 0, 0.965, 0, bronze);
+  p.cyl(0.76, 0.76, 0.025, 0, 0.965, 0, water, { alpha: 0.56, glow: 0.38, tess: 18 });
   for (let i = 0; i < 4; i += 1) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    p.cyl(0.62, 0.52, 0.2, Math.sin(a) * 0.48, 0.16, Math.cos(a) * 0.48, clay, { tess: 14 });
+    p.box(0.03, 0.62, 0.04, Math.sin(a) * 0.41, 0.62, Math.cos(a) * 0.41, water, { alpha: 0.32, glow: 0.45 });
   }
-  p.cyl(0.95, 1.15, 0.05, 0, 0.3, 0, clayDark, { tess: 18 });
-  p.cyl(1.05, 1.05, 0.035, 0, 0.28, 0, water, { alpha: 0.55, glow: 0.3, tess: 16 });
-  p.cyl(0.26, 0.32, 0.48, 0, 0.52, 0, clay, { tess: 10 });
-  p.cyl(0.78, 0.36, 0.26, 0, 0.86, 0, clay, { tess: 16 });
-  for (let i = 0; i < 10; i += 1) {
-    const a = (i / 10) * Math.PI * 2;
-    p.ball(0.11, Math.sin(a) * 0.36, 0.98, Math.cos(a) * 0.36, clay, { seg: 5 });
-  }
-  p.cyl(0.58, 0.58, 0.03, 0, 0.98, 0, water, { alpha: 0.5, glow: 0.35, tess: 12 });
-  for (let i = 0; i < 4; i += 1) {
-    const a = (i / 4) * Math.PI * 2;
-    p.box(0.045, 0.32, 0.07, Math.sin(a) * 0.38, 0.7, Math.cos(a) * 0.38, water, { alpha: 0.45, glow: 0.4 });
-  }
-  p.cyl(0.14, 0.18, 0.26, 0, 1.16, 0, clay, { tess: 8 });
-  p.cyl(0.42, 0.18, 0.16, 0, 1.34, 0, clay, { tess: 12 });
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i / 8) * Math.PI * 2;
-    p.ball(0.065, Math.sin(a) * 0.2, 1.41, Math.cos(a) * 0.2, clayDark, { seg: 4 });
-  }
-  p.cyl(0.3, 0.3, 0.02, 0, 1.41, 0, water, { alpha: 0.5, glow: 0.4, tess: 10 });
-  p.cyl(0.05, 0.09, 0.2, 0, 1.22, 0, water, { alpha: 0.4, glow: 0.45, tess: 6 });
-  p.cyl(0.07, 0.09, 0.14, 0, 1.5, 0, clayDark, { tess: 8 });
-  p.ball(0.1, 0, 1.6, 0, clay, { seg: 7 });
-  p.ball(0.05, 0, 1.68, 0, clayDark, { seg: 5 });
-  p.solid(1.55, 0.9, 1.55, 0, 0.45, 0);
+  // Upper slim column & cantilevered top disc (aligned with fountainDrips r = 0.23, y = 1.38).
+  p.cyl(0.11, 0.14, 0.36, 0, 1.16, 0, basalt, { tess: 14 });
+  p.cyl(0.46, 0.42, 0.075, 0, 1.36, 0, stone, { tess: 18 });
+  p.ring(0.46, 0.014, 0, 1.398, 0, bronze);
+  p.cyl(0.4, 0.4, 0.02, 0, 1.398, 0, water, { alpha: 0.58, glow: 0.42, tess: 16 });
+  // Minimal brushed-bronze vertical spout finial.
+  p.cyl(0.032, 0.042, 0.14, 0, 1.47, 0, bronze, { glow: 0.18, tess: 12 });
+  p.solid(1.36, 0.9, 1.36, 0, 0.45, 0);
 }
 
 /** Little drops falling off the fountain's two bowls, and where its trickling sound comes from. */
@@ -1476,298 +1496,365 @@ function fountainDrips(p, api) {
   });
 }
 
-/** Ornate layered gold sunburst mirror. Local -z faces into the room. */
-function sunburstMirror(p, cy, low) {
-  const gold = "#d8b24c";
-  const goldHi = "#ebd07a";
-  const goldDk = "#b38728";
-  // Soft warm mirror medallion center with double molded bezel.
-  p.cyl(0.46, 0.46, 0.02, 0, cy, -0.025, "#f2eadb", { rx: Math.PI / 2, glow: 0.22, tess: 24 });
-  p.ring(0.5, 0.045, 0, cy, -0.032, goldHi, { rx: Math.PI / 2 });
-  p.ring(0.6, 0.03, 0, cy, -0.024, goldDk, { rx: Math.PI / 2 });
-  p.ring(0.7, 0.02, 0, cy, -0.018, gold, { rx: Math.PI / 2 });
-  const n = low ? 16 : 32;
-  for (let i = 0; i < n; i += 1) {
-    const a = (i / n) * Math.PI * 2;
-    const major = i % 2 === 0;
-    const len = major ? 0.44 + (i % 4 === 0 ? 0.07 : 0) : 0.25;
-    const r = 0.29 + len / 2;
-    const thick = major ? 0.026 : 0.016;
-    const zOff = major ? -0.022 : -0.014;
-    p.box(len, thick, 0.018, Math.cos(a) * r, cy + Math.sin(a) * r, zOff, major ? (i % 4 === 0 ? goldHi : gold) : goldDk, { rz: a });
-    if (major && !low) {
-      const tip = 0.3 + len + 0.025;
-      p.ball(0.038, Math.cos(a) * tip, cy + Math.sin(a) * tip, -0.026, goldHi, { seg: 5 });
-    }
-  }
+/** Sleek frameless tall pill-shaped backlit architectural mirror. Local -z faces into the room. */
+function modernBacklitMirror(p, cy, low) {
+  const w = 0.88;
+  const h = 1.48;
+  const r = w / 2;
+  const midH = h - w;
+  const tess = low ? 14 : 24;
+  const glass = "#e4edf2";
+  const halo = "#ffe2b0";
+  const bronze = "#b8955c";
+  // Soft warm LED halo behind the mirror.
+  p.box(w + 0.14, midH, 0.008, 0, cy, -0.006, halo, { alpha: 0.34, glow: 0.95 });
+  p.cyl(w + 0.14, w + 0.14, 0.008, 0, cy + midH / 2, -0.006, halo, { rx: Math.PI / 2, alpha: 0.34, glow: 0.95, tess });
+  p.cyl(w + 0.14, w + 0.14, 0.008, 0, cy - midH / 2, -0.006, halo, { rx: Math.PI / 2, alpha: 0.34, glow: 0.95, tess });
+  // Slim matte brushed-bronze pill bezel standing off the wall.
+  p.box(w + 0.036, midH, 0.022, 0, cy, -0.024, bronze, { glow: 0.12 });
+  p.cyl(w + 0.036, w + 0.036, 0.022, 0, cy + midH / 2, -0.024, bronze, { rx: Math.PI / 2, glow: 0.12, tess });
+  p.cyl(w + 0.036, w + 0.036, 0.022, 0, cy - midH / 2, -0.024, bronze, { rx: Math.PI / 2, glow: 0.12, tess });
+  // Crisp reflective mirror glass face.
+  p.box(w, midH, 0.012, 0, cy, -0.034, glass, { glow: 0.28 });
+  p.cyl(w, w, 0.012, 0, cy + midH / 2, -0.034, glass, { rx: Math.PI / 2, glow: 0.28, tess });
+  p.cyl(w, w, 0.012, 0, cy - midH / 2, -0.034, glass, { rx: Math.PI / 2, glow: 0.28, tess });
+  // Subtle diagonal architectural sheen streak.
+  p.box(0.08, 0.92, 0.004, -r * 0.28, cy + 0.1, -0.042, "#ffffff", { alpha: 0.22, glow: 0.5, rz: 0.26 });
 }
 
-/** Lush tall coastal palm in a tapered golden-tan planter pot. */
-function coastalPalm(p, low) {
-  const pot = "#c8a16b";
-  const potRim = "#a9824c";
-  const soil = "#4a3726";
-  const greens = ["#4a7636", "#5a8a40", "#6c9c4c"];
-  p.cyl(0.64, 0.44, 0.64, 0, 0.32, 0, pot, { tess: 18 });
-  p.cyl(0.67, 0.65, 0.06, 0, 0.63, 0, potRim, { tess: 18 });
-  p.cyl(0.58, 0.58, 0.02, 0, 0.645, 0, soil, { tess: 16 });
-  // Graceful slender arching palm stems rising from the pot.
-  const stems = [
-    [0, 0, 1.32, 0.05, 0.04],
-    [-0.09, 0.06, 0.98, -0.15, 0.14],
-    [0.1, -0.05, 0.88, 0.14, -0.15],
+/** Floating minimalist walnut & honed-stone foyer console with warm under-glow and minimal decor. */
+function floatingConsole(p, w = 1.42) {
+  const d = 0.36;
+  const y = 0.78;
+  const walnut = "#5e402c";
+  const walnutDk = "#452e1f";
+  const stone = "#f2ede5";
+  const led = "#ffe0ad";
+  // Dark walnut drawer carcass with twin flush vertical reveal lines.
+  p.box(w, 0.14, d, 0, y, -d / 2, walnut);
+  p.box(w - 0.02, 0.012, d - 0.02, 0, y - 0.072, -d / 2, walnutDk);
+  p.box(0.012, 0.12, 0.008, 0, y, -d - 0.002, "#241810");
+  // Honed warm-ivory stone top slab overhanging slightly.
+  p.box(w + 0.03, 0.032, d + 0.02, 0, y + 0.086, -d / 2, stone, { glow: 0.12 });
+  // Warm recessed LED strip beneath the floating console.
+  p.box(w - 0.12, 0.014, 0.03, 0, y - 0.082, -0.1, led, { glow: 1 });
+  const topY = y + 0.102;
+  // Minimalist matte ceramic vases on the left.
+  p.cyl(0.055, 0.11, 0.22, -w * 0.32, topY + 0.11, -0.17, "#e9e2d7", { tess: 14 });
+  p.cyl(0.04, 0.075, 0.14, -w * 0.21, topY + 0.07, -0.2, "#35373b", { tess: 12 });
+  // Stacked minimalist coffee-table art books at center.
+  p.box(0.28, 0.028, 0.2, 0.02, topY + 0.014, -0.18, "#2c2d30");
+  p.box(0.24, 0.024, 0.17, 0.03, topY + 0.04, -0.18, "#dcd4c7");
+  // Sculptural warm glowing alabaster orb lamp on a slim bronze plinth (right).
+  p.cyl(0.11, 0.12, 0.026, w * 0.33, topY + 0.013, -0.18, "#b8955c", { tess: 14 });
+  p.ball(0.15, w * 0.33, topY + 0.098, -0.18, "#fff2d6", { glow: 0.92, seg: 10 });
+  p.solid(w + 0.04, 0.95, d + 0.04, 0, 0.475, -d / 2);
+}
+
+/** Sculpted indoor olive tree in a matte-charcoal fluted architectural planter with warm uplight. */
+function modernOliveTree(p, low) {
+  const pot = "#2d2f33";
+  const potRib = "#3b3e44";
+  const bronze = "#b8955c";
+  const trunk = "#5d5144";
+  const greens = ["#7d8c70", "#6c7b60", "#8f9e81"];
+  p.cyl(0.56, 0.56, 0.56, 0, 0.28, 0, pot, { tess: 20 });
+  p.ring(0.58, 0.02, 0, 0.04, 0, bronze);
+  p.ring(0.57, 0.018, 0, 0.56, 0, "#474a51");
+  if (!low) {
+    for (let i = 0; i < 16; i += 1) {
+      const a = (i / 16) * Math.PI * 2;
+      p.box(0.024, 0.49, 0.02, Math.sin(a) * 0.285, 0.29, Math.cos(a) * 0.285, potRib, { ry: a });
+    }
+  }
+  p.cyl(0.5, 0.5, 0.02, 0, 0.565, 0, "#c8c2b8", { tess: 16 });
+  // Tiny recessed warm uplight puck on the pebbles.
+  p.cyl(0.08, 0.08, 0.012, 0.14, 0.575, -0.12, "#ffe6be", { glow: 0.95, tess: 10 });
+  // Slender gently curved multi-branch olive trunk.
+  p.cyl(0.055, 0.085, 0.92, 0, 1.0, 0, trunk, { tess: 10, rz: 0.06, rx: -0.04 });
+  const branches = [
+    [-0.14, 0.06, 0.72, -0.18, 0.34, 1.38],
+    [0.16, -0.08, 0.68, 0.22, -0.32, 1.36],
+    [0.02, 0.12, 0.78, 0.28, 0.08, 1.44],
   ];
-  for (const [sx, sz, h, rx, rz] of stems) {
-    p.cyl(0.05, 0.075, h, sx, 0.64 + h / 2, sz, "#5c4d35", { tess: 8, rx, rz });
-    if (!low) {
-      for (let k = 1; k <= 4; k += 1) {
-        const u = k / 5;
-        p.ring(0.12 - u * 0.025, 0.015, sx + Math.sin(-rz) * h * u * 0.4, 0.64 + h * u, sz + Math.sin(rx) * h * u * 0.4, "#473a27");
-      }
-    }
+  for (const [bx, bz, bh, rx, rz, by] of branches) {
+    p.cyl(0.025, 0.042, bh, bx, by + bh * 0.35, bz, trunk, { tess: 8, rx, rz });
   }
-  // Full feathery arching fronds: continuous curved rachis with angled left/right leaflet pairs.
-  const count = low ? 10 : 18;
-  for (let i = 0; i < count; i += 1) {
-    const a = (i / count) * Math.PI * 2 + (i % 3) * 0.19;
-    const tier = i % 3;
-    const baseY = tier === 0 ? 1.88 : tier === 1 ? 1.54 : 1.24;
-    const spread = tier === 0 ? 1.05 : tier === 1 ? 0.95 : 0.82;
-    const arch = tier === 0 ? 0.42 : tier === 1 ? 0.68 : 0.96;
-    const col = greens[tier];
-    const segs = low ? 4 : 7;
-    for (let s = 0; s < segs; s += 1) {
-      const u = (s + 0.5) / segs;
-      const r = 0.05 + u * spread;
-      const ly = baseY + Math.sin(u * Math.PI * 0.72) * 0.44 - u * u * 0.48 * arch;
-      const pitch = arch * u * 1.25 - 0.36;
-      const bl = (spread / segs) * 1.28;
-      const fx = Math.sin(a) * r;
-      const fz = Math.cos(a) * r;
-      // Central arching stem
-      p.box(0.024, 0.02, bl, fx, ly, fz, "#3e622c", { ry: a, rx: pitch });
-      // Tapered feathery leaflet blades angling softly outward from both sides of the stem
-      const env = Math.sin(u * Math.PI * 0.92 + 0.1);
-      const lw = (0.08 + env * 0.28) * (tier === 0 ? 1.05 : 0.95);
-      const sideX = Math.cos(a);
-      const sideZ = -Math.sin(a);
-      for (const side of [-1, 1]) {
-        const lx = fx + sideX * side * (lw * 0.42);
-        const lz = fz + sideZ * side * (lw * 0.42);
-        const lCol = (s + (side > 0 ? 1 : 0)) % 2 ? col : F.shade(col, -0.09);
-        p.box(lw, 0.012, bl * 0.72, lx, ly - 0.012, lz, lCol, {
-          ry: a - side * 0.36,
-          rx: pitch + 0.14,
-          rz: -side * 0.28,
-        });
-      }
-    }
-  }
-  p.solid(0.66, 0.9, 0.66, 0, 0.45, 0);
+  // Airy layered clusters of muted modern sage-olive foliage.
+  const puffs = low
+    ? [[-0.28, 2.02, 0.08, 0.58], [0.3, 1.98, -0.14, 0.56], [0.04, 2.24, 0.18, 0.64], [0, 2.42, -0.04, 0.52]]
+    : [
+        [-0.32, 1.98, 0.12, 0.54], [-0.18, 2.22, -0.08, 0.52], [-0.4, 2.16, -0.1, 0.4],
+        [0.34, 1.96, -0.14, 0.52], [0.22, 2.22, 0.1, 0.5], [0.42, 2.12, 0.12, 0.38],
+        [0.02, 2.28, 0.24, 0.54], [-0.04, 2.44, 0.0, 0.56], [0.1, 2.38, -0.22, 0.44],
+        [0.0, 2.6, 0.06, 0.38],
+      ];
+  puffs.forEach(([px, py, pz, s], i) => {
+    p.ball(s, px, py, pz, greens[i % greens.length], { seg: 8, sy: 0.72 });
+  });
+  p.solid(0.62, 0.9, 0.62, 0, 0.45, 0);
 }
 
-/** Warm cylindrical brass/glass wall sconce. Local -z faces into the room. */
+/** Sleek modern vertical matte-black & brushed-bronze linear LED wall sconce. Local -z faces into the room. */
 function wallSconce(p, cy) {
-  const brass = "#d2ad62";
-  const brassDk = "#9b7a38";
-  p.box(0.15, 0.36, 0.024, 0, cy, -0.012, brassDk, { glow: 0.12 });
-  p.cyl(0.11, 0.11, 0.29, 0, cy, -0.075, "#fff4d8", { glow: 0.95, tess: 16 });
-  p.cyl(0.125, 0.125, 0.03, 0, cy + 0.145, -0.075, brass, { glow: 0.18, tess: 16 });
-  p.cyl(0.125, 0.125, 0.03, 0, cy - 0.145, -0.075, brass, { glow: 0.18, tess: 16 });
-  // Subtle rounded warm halo behind the cylinder (no harsh square edges).
-  p.cyl(0.32, 0.32, 0.008, 0, cy, -0.006, "#ffe8b8", { rx: Math.PI / 2, alpha: 0.14, glow: 0.85, tess: 16 });
+  const blk = "#232528";
+  const bronze = "#b8955c";
+  p.box(0.036, 0.62, 0.022, 0, cy, -0.012, blk);
+  p.cyl(0.028, 0.028, 0.54, 0, cy, -0.034, "#fff2d4", { glow: 1, tess: 10 });
+  p.box(0.048, 0.024, 0.048, 0, cy + 0.28, -0.026, bronze, { glow: 0.15 });
+  p.box(0.048, 0.024, 0.048, 0, cy - 0.28, -0.026, bronze, { glow: 0.15 });
+  // Soft vertical warm wall wash.
+  p.box(0.22, 0.76, 0.006, 0, cy, -0.005, "#ffe6be", { alpha: 0.14, glow: 0.85 });
 }
 
-/** Sleek tapered architectural planter urn for coastal accents. */
-function taperedUrn(p, topD, botD, h, hex, rimHex) {
-  p.cyl(topD, botD, h, 0, h / 2, 0, hex, { tess: 16 });
-  p.cyl(topD + 0.03, topD + 0.01, 0.04, 0, h - 0.01, 0, rimHex, { tess: 16 });
-  p.cyl(topD - 0.06, topD - 0.06, 0.015, 0, h - 0.005, 0, "#3b2c20", { tess: 14 });
-  p.solid(topD + 0.02, h + 0.1, topD + 0.02, 0, h / 2, 0);
+/** Minimal matte-stone cylindrical planter with sleek architectural snake-plant blades. */
+function minimalPlanter(p, d, h, potHex) {
+  p.cyl(d, d, h, 0, h / 2, 0, potHex, { tess: 18 });
+  p.cyl(d - 0.04, d - 0.04, 0.015, 0, h - 0.004, 0, "#d2cbc0", { tess: 14 });
+  const blades = [
+    [0, 0, 0.52, 0.04, 0.04, "#3e5f44"],
+    [-0.05, 0.04, 0.44, -0.14, 0.16, "#4d7253"],
+    [0.05, -0.03, 0.48, 0.12, -0.14, "#34523a"],
+    [-0.03, -0.06, 0.38, -0.18, -0.1, "#5c8362"],
+    [0.06, 0.05, 0.4, 0.16, 0.18, "#45684b"],
+  ];
+  for (const [bx, bz, bh, rx, rz, col] of blades) {
+    p.box(0.055, bh, 0.012, bx, h + bh * 0.46, bz, col, { rx, rz, ry: bx * 12 });
+  }
+  p.solid(d + 0.04, h + 0.15, d + 0.04, 0, h / 2, 0);
+}
+
+/** Low modern upholstered cream bouclé bench with slim matte-black sled legs. Local -z faces into the room. */
+function boucleBench(p, w = 1.56) {
+  const d = 0.46;
+  const fabric = "#f1ece3";
+  const blk = "#232528";
+  // Slim matte-black sled legs & under-frame.
+  p.box(w - 0.14, 0.025, d - 0.12, 0, 0.34, 0, blk);
+  for (const sx of [-(w / 2 - 0.12), w / 2 - 0.12]) {
+    p.box(0.028, 0.34, 0.028, sx, 0.17, -d / 2 + 0.08, blk);
+    p.box(0.028, 0.34, 0.028, sx, 0.17, d / 2 - 0.08, blk);
+    p.box(0.028, 0.022, d - 0.14, sx, 0.011, 0, blk);
+  }
+  // Plush rounded bouclé seat cushion.
+  p.box(w, 0.12, d - 0.08, 0, 0.41, 0, fabric, { glow: 0.14 });
+  p.cyl(0.12, 0.12, w, 0, 0.41, -d / 2 + 0.04, fabric, { rz: Math.PI / 2, glow: 0.14, tess: 12 });
+  p.cyl(0.12, 0.12, w, 0, 0.41, d / 2 - 0.04, fabric, { rz: Math.PI / 2, glow: 0.14, tess: 12 });
+  // Small bolster accent pillow on one end.
+  p.cyl(0.15, 0.15, 0.36, -w / 2 + 0.22, 0.53, 0, "#d8cfc2", { rx: Math.PI / 2, tess: 12 });
+  p.solid(w + 0.04, 0.55, d + 0.04, 0, 0.275, 0);
 }
 
 function foyer(r, api) {
   const { S, ctx, sbox, box, low } = api;
   ctx.ceil = r.h;
   const y = r.y;
-  // Bright sunlit coastal palette matching the reference photo (soft ambient glow keeps vertical
-  // walls warm and airy instead of falling into cool shadow).
-  const SLATE = "#74818c";
-  const SLATE_TRIM = "#5f6c77";
-  const IVORY = "#fcf2e1";
-  const IVORY_TRIM = "#fffaf0";
-  const IVORY_DEEP = "#e8d6ba";
-  const COVE = "#ffe4b5";
-  const GLASS = "#d8effa";
-  const SILVER = "#f2f5f8";
-  const STONE_LOOK = { kind: "riverstone", hex: "#d6cab8", alt: "#9e907e", size: 1.55 };
-  const sG = { glow: 0.22 };
-  const stG = { glow: 0.15 };
-  const iG = { glow: 0.18 };
-  const itG = { glow: 0.21 };
-  const idG = { glow: 0.11 };
-  const svG = { glow: 0.24 };
+  // Sleek contemporary luxury palette matching Cozy Mansion's modern kitchen, pantry & spa bathrooms.
+  const PLASTER = "#f5f1ea";
+  const STONE = "#e6dfd4";
+  const CHARCOAL = "#2a2c30";
+  const CHARCOAL_HI = "#3b3e44";
+  const WALNUT = "#6b4a33";
+  const WALNUT_DK = "#483020";
+  const BRONZE = "#b8955c";
+  const LED = "#ffe3b5";
+  const GLASS = "#d8eef8";
+  const MARBLE_LT = { kind: "marble", hex: "#f4efe7", alt: "#cbc1b2", size: 2.8 };
+  const MARBLE_DK = { kind: "marble", hex: "#313439", alt: "#4d525a", size: 2.2 };
+  const pG = { glow: 0.18 };
+  const stG = { glow: 0.14 };
+  const cG = { glow: 0.08 };
+  const brG = { glow: 0.14 };
 
-  // Helper for crisp recessed picture-frame molding on walls facing -z, +x, or -x.
-  const panelFrame = (w, h, cx, cy, cz, dir, col, o) => {
-    const t = 0.035;
-    const d = 0.018;
+  // Helper for crisp vertical walnut fluted wood slat panels on walls facing -z or x.
+  const flutedPanel = (span, h, cx, cy, cz, dir) => {
+    const step = low ? 0.12 : 0.075;
+    const count = Math.max(2, Math.floor(span / step));
+    const slatW = step * 0.52;
     if (dir === "z") {
-      S.box(w, t, d, cx, cy + h / 2, cz, col, o);
-      S.box(w, t, d, cx, cy - h / 2, cz, col, o);
-      S.box(t, h, d, cx - w / 2, cy, cz, col, o);
-      S.box(t, h, d, cx + w / 2, cy, cz, col, o);
+      S.box(span, h, 0.022, cx, cy, cz + 0.012, WALNUT_DK);
+      for (let i = 0; i < count; i += 1) {
+        const sx = cx - span / 2 + (i + 0.5) * (span / count);
+        S.box(slatW, h, 0.026, sx, cy, cz - 0.012, WALNUT, { glow: 0.08 });
+      }
     } else {
-      S.box(d, t, w, cx, cy + h / 2, cz, col, o);
-      S.box(d, t, w, cx, cy - h / 2, cz, col, o);
-      S.box(d, h, t, cx, cy, cz - w / 2, col, o);
-      S.box(d, h, t, cx, cy, cz + w / 2, col, o);
+      const sign = dir === "x+" ? 1 : -1;
+      S.box(0.022, h, span, cx - sign * 0.012, cy, cz, WALNUT_DK);
+      for (let i = 0; i < count; i += 1) {
+        const sz = cz - span / 2 + (i + 0.5) * (span / count);
+        S.box(0.026, h, slatW, cx + sign * 0.012, cy, sz, WALNUT, { glow: 0.08 });
+      }
     }
   };
 
-  // --- Back wall (z = -2): wide cream-framed portal into living room (x = -2.6..1.4 stays 100% open!) ---
-  // Far-left tall slate-grey corner wall with recessed molding & warm brass sconce.
-  sbox(0.96, 6.8, 0.06, -4.44, y + 3.4, -2.09, SLATE, sG);
-  panelFrame(0.66, 2.2, -4.44, y + 1.9, -2.13, "z", SLATE_TRIM, stG);
-  panelFrame(0.66, 2.1, -4.44, y + 5.15, -2.13, "z", SLATE_TRIM, stG);
-  wallSconce(spot(api, -4.44, -2.12, 0, r), 2.15);
-
-  // Cream pilasters & recessed stacked river-stone accent panels flanking the living-room opening.
-  const pilasters = [
-    [-3.89, 0.22], // outer left
-    [-2.83, 0.34], // inner left (stops at x = -2.66, clear of opening -2.6)
-    [1.63, 0.34],  // inner right (starts at x = 1.46, clear of opening 1.4)
-    [3.71, 0.34],  // outer right
-  ];
-  for (const [px, pw] of pilasters) {
-    S.box(pw, 3.46, 0.26, px, y + 1.73, -2.14, IVORY_TRIM, itG);
-    S.box(pw + 0.05, 0.14, 0.3, px, y + 0.07, -2.15, IVORY_DEEP, idG);
+  // --- Flush brushed-bronze geometric inlay border on the marble foyer floor ---
+  const fy = y + 0.008;
+  for (const [fw, fd, t] of [[3.9, 4.9, 0.032], [3.52, 4.52, 0.016]]) {
+    S.box(fw, 0.006, t, -0.6, fy, -5.9 - fd / 2, BRONZE, brG);
+    S.box(fw, 0.006, t, -0.6, fy, -5.9 + fd / 2, BRONZE, brG);
+    S.box(t, 0.006, fd, -0.6 - fw / 2, fy, -5.9, BRONZE, brG);
+    S.box(t, 0.006, fd, -0.6 + fw / 2, fy, -5.9, BRONZE, brG);
   }
-  // Left & right river-stone recessed panels.
-  for (const [sx, sw] of [[-3.39, 0.78], [2.67, 1.74]]) {
-    sbox(sw, 3.16, 0.08, sx, y + 1.74, -2.08, STONE_LOOK);
-    S.box(sw + 0.06, 0.16, 0.18, sx, y + 0.08, -2.11, IVORY_DEEP, idG);
-    S.box(sw + 0.06, 0.12, 0.18, sx, y + 3.38, -2.11, IVORY_TRIM, itG);
+
+  // --- Back wall (z = -2): sleek charcoal architectural portal + fluted walnut & veined marble ---
+  // Far-left tall dark veined-marble corner wall behind the modern basalt fountain.
+  sbox(1.06, 6.8, 0.06, -4.39, y + 3.4, -2.09, MARBLE_DK);
+  S.box(0.022, 6.8, 0.03, -3.86, y + 3.4, -2.12, BRONZE, brG);
+  wallSconce(spot(api, -4.39, -2.12, 0, r), 2.1);
+
+  // Left vertical fluted walnut slat feature panel (x = -3.84..-2.74) with recessed warm LED edge.
+  flutedPanel(1.06, 3.38, -3.29, y + 1.73, -2.1, "z");
+  S.box(0.018, 3.38, 0.02, -2.75, y + 1.73, -2.13, LED, { glow: 1 });
+
+  // Right feature span (x = 1.54..3.82): honed light veined marble slab flanked by walnut fluted slats & warm LEDs.
+  sbox(1.42, 3.38, 0.06, 2.68, y + 1.73, -2.09, MARBLE_LT);
+  flutedPanel(0.42, 3.38, 1.75, y + 1.73, -2.1, "z");
+  flutedPanel(0.42, 3.38, 3.61, y + 1.73, -2.1, "z");
+  for (const lx of [1.97, 3.39]) S.box(0.018, 3.38, 0.02, lx, y + 1.73, -2.12, LED, { glow: 1 });
+
+  // Far-right clean warm plaster wall behind the modern olive tree.
+  S.box(1.1, 3.44, 0.06, 4.39, y + 1.72, -2.09, PLASTER, pG);
+
+  // Crisp minimalist dark shadow-gap baseboards along back wall piers.
+  for (const [bx, bw] of [[-4.39, 1.06], [-3.29, 1.08], [2.68, 2.28], [4.39, 1.1]]) {
+    S.box(bw, 0.06, 0.04, bx, y + 0.03, -2.12, CHARCOAL);
   }
-  // Far-right warm cream wall section behind the tall palm.
-  S.box(1.06, 3.44, 0.06, 4.41, y + 1.72, -2.09, IVORY, iG);
-  panelFrame(0.76, 2.4, 4.41, y + 1.75, -2.13, "z", IVORY_DEEP, idG);
 
-  // Inner jamb trim around the 4 m wide opening (keeps x = -2.56..1.36 completely walkable).
-  S.box(0.04, 3.38, 0.22, -2.6, y + 1.69, -2.02, IVORY_TRIM, itG);
-  S.box(0.04, 3.38, 0.22, 1.4, y + 1.69, -2.02, IVORY_TRIM, itG);
-  // Thick bold cream portal header / lintel spanning across both stone piers + warm recessed cove strip.
-  S.box(8.88, 0.38, 0.34, 0.48, y + 3.59, -2.16, IVORY_TRIM, itG);
-  S.box(8.94, 0.08, 0.38, 0.48, y + 3.79, -2.17, IVORY_DEEP, idG);
-  S.box(4.02, 0.05, 0.22, -0.6, y + 3.39, -2.06, IVORY_TRIM, itG);
-  S.box(3.9, 0.025, 0.05, -0.6, y + 3.36, -2.14, COVE, { glow: 1 });
+  // Sleek slim matte-charcoal architectural portal around the 4 m living-room opening (x = -2.6..1.4 stays 100% open!).
+  S.box(0.08, 3.42, 0.24, -2.62, y + 1.71, -2.06, CHARCOAL, cG);
+  S.box(0.08, 3.42, 0.24, 1.42, y + 1.71, -2.06, CHARCOAL, cG);
+  S.box(4.12, 0.1, 0.26, -0.6, y + 3.43, -2.07, CHARCOAL, cG);
+  // Continuous recessed warm LED cove strip along the portal header.
+  S.box(3.96, 0.022, 0.04, -0.6, y + 3.37, -2.13, LED, { glow: 1 });
 
-  // Upper-level slate-grey bridge fascia (y = 3.82..5.10) + glass balcony railing overlooking the living room.
-  S.box(9.84, 1.28, 0.09, 0, y + 4.46, -2.07, SLATE, sG);
-  S.box(9.84, 0.07, 0.13, 0, y + 3.85, -2.08, SLATE_TRIM, stG);
-  // Clean cream backing on the living-room side for the lv 1 open span (x = -3.2..2.0).
-  S.box(5.2, 1.4, 0.06, -0.6, y + 4.4, -1.96, "#f7f5f1", iG);
-  // Crisp white/cream balcony curb & top cap.
-  S.box(5.24, 0.1, 0.24, -0.6, y + 5.14, -2.01, SILVER, svG);
-  // Upper glass balcony railing (x = -3.18..1.98, y = 5.19..6.16).
-  S.box(5.16, 0.92, 0.025, -0.6, y + 5.66, -2.0, GLASS, { alpha: 0.28, glow: 0.18 });
-  S.box(5.2, 0.045, 0.055, -0.6, y + 6.14, -2.0, SILVER, svG);
-  S.box(5.2, 0.035, 0.045, -0.6, y + 5.21, -2.0, SILVER, svG);
+  // --- Upper-level bridge fascia (y = 3.48..5.10) & frameless glass balcony railing ---
+  S.box(9.84, 0.34, 0.28, 0, y + 3.65, -2.14, CHARCOAL, cG);
+  // Warm linear LED edge strip tucked under the bridge overhang lip.
+  S.box(9.6, 0.018, 0.03, 0, y + 3.47, -2.22, LED, { glow: 0.9 });
+  S.box(9.84, 1.28, 0.09, 0, y + 4.46, -2.07, STONE, stG);
+  S.box(9.84, 0.035, 0.12, 0, y + 5.1, -2.08, BRONZE, brG);
+  // Clean backing on the living-room side for the lv 1 open span (x = -3.2..2.0).
+  S.box(5.2, 1.4, 0.06, -0.6, y + 4.4, -1.96, PLASTER, pG);
+  // Frameless ultra-clear glass balcony railing (x = -3.18..1.98, y = 5.15..6.12) with slim matte-black top cap.
+  S.box(5.2, 0.06, 0.12, -0.6, y + 5.15, -2.0, CHARCOAL, cG);
+  S.box(5.16, 0.94, 0.022, -0.6, y + 5.64, -2.0, GLASS, { alpha: 0.22, glow: 0.14 });
+  S.box(5.2, 0.03, 0.042, -0.6, y + 6.12, -2.0, CHARCOAL, cG);
+  // Minimal brushed-bronze low-profile glass clamp standoffs (no bulky vertical posts).
   for (let i = 0; i <= 5; i += 1) {
-    S.box(0.035, 0.95, 0.045, -3.18 + (5.16 * i) / 5, y + 5.67, -2.0, SILVER, svG);
+    S.cyl(0.036, 0.036, 0.04, -3.0 + (4.8 * i) / 5, y + 5.16, -2.06, BRONZE, { rx: Math.PI / 2, tess: 10 });
   }
-  // Upper-level slate-grey side walls flanking the glass balcony (x = -4.92..-3.20 and 2.00..4.92).
-  S.box(1.74, 1.7, 0.09, -4.06, y + 5.95, -2.07, SLATE, sG);
-  S.box(2.94, 1.7, 0.09, 3.46, y + 5.95, -2.07, SLATE, sG);
-  panelFrame(2.3, 1.15, 3.46, y + 5.95, -2.13, "z", SLATE_TRIM, stG);
+  // Upper-level clean warm-plaster & charcoal side walls flanking the glass balcony.
+  S.box(1.74, 1.7, 0.09, -4.06, y + 5.95, -2.07, PLASTER, pG);
+  S.box(2.94, 1.7, 0.09, 3.46, y + 5.95, -2.07, PLASTER, pG);
+  flutedPanel(1.6, 1.22, 3.46, y + 5.95, -2.12, "z");
   // Invisible solid upper barrier across the lv 1 balcony opening.
   box(-0.6, y + 5.25, -2.0, 5.2, 3.1, 0.2);
 
-  // Modern linear suspended white/silver bar chandelier centered on the upper slate bridge.
-  const ch = spot(api, -0.6, -2.42, 0, r);
-  ch.box(1.9, 0.055, 0.06, 0, 4.56, 0, "#ffffff", { glow: 0.55 });
-  ch.box(1.82, 0.02, 0.035, 0, 4.53, 0, "#fff4d8", { glow: 1 });
-  for (const dx of [-0.62, 0.62]) ch.cyl(0.01, 0.01, 2.22, dx, 5.68, 0, SILVER, { glow: 0.3, tess: 5 });
-  for (const [dx, len] of [[-0.42, 0.34], [0, 0.42], [0.42, 0.34]]) {
-    ch.cyl(0.014, 0.014, len, dx, 4.53 - len / 2, 0, "#fff8e8", { glow: 0.85, tess: 6 });
+  // --- Sculptural 3-tier staggered LED ring chandelier in the double-height volume ---
+  const ch = spot(api, -0.6, -4.3, 0, r);
+  const rings = [
+    { d: 1.92, ry: 0, rx: 0.06, rz: -0.04, cy: 5.05 },
+    { d: 1.32, ry: 0.4, rx: -0.08, rz: 0.07, cy: 4.52 },
+    { d: 0.78, ry: -0.3, rx: 0.05, rz: 0.06, cy: 4.08 },
+  ];
+  for (const rg of rings) {
+    ch.ring(rg.d, 0.038, 0, rg.cy, 0, CHARCOAL, { rx: rg.rx, rz: rg.rz });
+    ch.ring(rg.d - 0.02, 0.022, 0, rg.cy - 0.012, 0, "#fff4dc", { rx: rg.rx, rz: rg.rz, glow: 1 });
+    for (let k = 0; k < 3; k += 1) {
+      const a = (k / 3) * Math.PI * 2 + rg.ry;
+      const rr = rg.d / 2;
+      const len = 6.72 - rg.cy;
+      ch.cyl(0.006, 0.006, len, Math.cos(a) * rr, rg.cy + len / 2, Math.sin(a) * rr, CHARCOAL_HI, { tess: 4 });
+    }
   }
-
-  // --- Left wall (x = -5): warm cream hallway alcove, gold sunburst, tall slate pier, upper clerestory ---
-  // Warm cream cased opening around left hallway (z = -9..-7, h = 3.2 stays 100% open!).
-  S.box(0.18, 3.28, 0.22, -4.85, y + 1.64, -9.11, IVORY_TRIM, itG);
-  S.box(0.18, 3.28, 0.22, -4.85, y + 1.64, -6.89, IVORY_TRIM, itG);
-  S.box(0.22, 0.26, 2.48, -4.85, y + 3.33, -8.0, IVORY_TRIM, itG);
-  // Coffered warm cream ceiling canopy overhanging the front-left hallway alcove.
-  S.box(1.58, 0.16, 2.86, -4.15, y + 3.34, -8.25, IVORY_TRIM, itG);
-  S.box(1.52, 0.04, 2.8, -4.15, y + 3.24, -8.25, IVORY_DEEP, idG);
-  for (const cz of [-9.1, -8.25, -7.4]) S.box(1.5, 0.08, 0.1, -4.15, y + 3.22, cz, IVORY_TRIM, itG);
-  for (const cx of [-4.52, -3.78]) S.box(0.1, 0.08, 2.76, cx, y + 3.22, -8.25, IVORY_TRIM, itG);
-  for (const [cx, cz] of [[-4.15, -8.68], [-4.15, -7.82]]) {
-    S.cyl(0.1, 0.1, 0.015, cx, y + 3.215, cz, COVE, { glow: 1, tess: 8 });
+  // Recessed pinhole downlights & crisp perimeter warm LED cove along the high ceiling (y = 6.76).
+  for (const [dx, dz] of [[-3.8, -8.8], [-3.8, -5.2], [2.8, -8.8], [2.8, -5.2], [2.8, -3.1], [-0.6, -8.2]]) {
+    S.cyl(0.11, 0.11, 0.014, dx, y + 6.76, dz, "#fff4dc", { glow: 1, tess: 10 });
   }
-  // Warm ivory wall section (z = -6.78..-4.56) hosting the sculpted gold sunburst mirror.
-  S.box(0.06, 3.44, 2.24, -4.91, y + 1.72, -5.67, IVORY, iG);
-  S.box(0.08, 0.12, 2.26, -4.9, y + 0.06, -5.67, IVORY_TRIM, itG);
-  S.box(0.08, 0.07, 2.26, -4.9, y + 0.96, -5.67, IVORY_DEEP, idG);
-  panelFrame(1.88, 0.62, -4.87, y + 0.51, -5.67, "x", IVORY_DEEP, idG);
-  panelFrame(1.88, 2.08, -4.87, y + 2.1, -5.67, "x", IVORY_DEEP, idG);
-  sunburstMirror(spot(api, -4.85, -5.67, -Math.PI / 2, r), 2.02, low);
+  S.box(9.6, 0.03, 0.06, 0, y + 6.74, -2.14, LED, { glow: 0.85 });
+  S.box(0.06, 0.03, 7.6, -4.84, y + 6.74, -5.98, LED, { glow: 0.85 });
+  S.box(0.06, 0.03, 7.6, 4.84, y + 6.74, -5.98, LED, { glow: 0.85 });
 
-  // Tall dark slate-grey paneled pier projecting subtly between the sunburst wall and the corner fountain.
-  S.box(0.28, 6.8, 0.78, -4.79, y + 3.4, -4.17, SLATE, sG);
-  S.box(0.32, 0.14, 0.82, -4.78, y + 0.07, -4.17, SLATE_TRIM, stG);
-  panelFrame(0.5, 2.45, -4.64, y + 1.85, -4.17, "x", SLATE_TRIM, stG);
-  panelFrame(0.5, 2.2, -4.64, y + 5.1, -4.17, "x", SLATE_TRIM, stG);
+  // --- Left wall (x = -5): minimalist floating soffit, backlit mirror & console, dark marble pier ---
+  // Slim matte-charcoal framing around left hallway (z = -9..-7, h = 3.2 stays 100% open!).
+  S.box(0.1, 3.24, 0.1, -4.89, y + 1.62, -9.05, CHARCOAL, cG);
+  S.box(0.1, 3.24, 0.1, -4.89, y + 1.62, -6.95, CHARCOAL, cG);
+  S.box(0.12, 0.1, 2.2, -4.89, y + 3.27, -8.0, CHARCOAL, cG);
+  // Sleek flat floating modern ceiling soffit over the hallway alcove (warm perimeter LED glow + pinholes).
+  S.box(1.38, 0.12, 2.66, -4.22, y + 3.36, -8.0, PLASTER, pG);
+  S.box(1.42, 0.022, 2.7, -4.22, y + 3.3, -8.0, CHARCOAL, cG);
+  S.box(0.022, 0.018, 2.62, -3.52, y + 3.32, -8.0, LED, { glow: 0.95 });
+  for (const cz of [-8.55, -7.45]) S.cyl(0.09, 0.09, 0.012, -4.22, y + 3.285, cz, "#fff4dc", { glow: 1, tess: 8 });
+
+  // Clean honed-marble & warm-plaster focal wall (z = -6.78..-4.56) hosting backlit mirror & floating console.
+  S.box(0.06, 3.44, 2.24, -4.91, y + 1.72, -5.67, PLASTER, pG);
+  sbox(0.03, 3.16, 1.54, -4.87, y + 1.72, -5.67, MARBLE_LT);
+  for (const lz of [-6.45, -4.89]) S.box(0.018, 3.16, 0.018, -4.86, y + 1.72, lz, LED, { glow: 0.9 });
+  S.box(0.04, 0.06, 2.24, -4.88, y + 0.03, -5.67, CHARCOAL);
+  modernBacklitMirror(spot(api, -4.84, -5.67, -Math.PI / 2, r), 1.88, low);
+  floatingConsole(spot(api, -4.84, -5.67, -Math.PI / 2, r), 1.38);
+  r.occ.push([-4.95, -6.38, -4.42, -4.96]);
+
+  // Tall dark veined-marble architectural pier between the console wall and the corner fountain.
+  sbox(0.28, 6.8, 0.78, -4.79, y + 3.4, -4.17, MARBLE_DK);
+  S.box(0.3, 0.06, 0.8, -4.79, y + 0.03, -4.17, CHARCOAL);
+  S.box(0.02, 6.8, 0.02, -4.64, y + 3.4, -4.56, BRONZE, brG);
   wallSconce(spot(api, -4.64, -4.17, -Math.PI / 2, r), 2.05);
   box(-4.79, y + 1.8, -4.17, 0.28, 3.6, 0.78);
 
-  // Slate-grey wall behind the back-left fountain corner (z = -3.78..-2.08) + full upper left wall.
-  S.box(0.06, 3.44, 1.72, -4.91, y + 1.72, -2.93, SLATE, sG);
-  S.box(0.06, 3.36, 7.8, -4.91, y + 5.12, -5.98, SLATE, sG);
-  // Bright sunlit upper clerestory window on the upper-left wall (matches photo's top-left daylight).
-  S.box(0.08, 1.72, 2.15, -4.88, y + 5.45, -7.65, "#eef8ff", { glow: 0.68 });
-  S.box(0.11, 0.08, 2.25, -4.87, y + 6.32, -7.65, IVORY_TRIM, itG);
-  S.box(0.11, 0.08, 2.25, -4.87, y + 4.58, -7.65, IVORY_TRIM, itG);
-  S.box(0.11, 1.78, 0.08, -4.87, y + 5.45, -8.74, IVORY_TRIM, itG);
-  S.box(0.11, 1.78, 0.08, -4.87, y + 5.45, -6.56, IVORY_TRIM, itG);
-  S.box(0.1, 1.72, 0.055, -4.86, y + 5.45, -7.65, IVORY_DEEP, idG);
-  // Warm crown molding along upper left wall.
-  S.box(0.16, 0.16, 7.8, -4.84, y + 6.72, -5.98, IVORY_TRIM, itG);
+  // Dark marble behind the back-left fountain corner + clean warm plaster upper left wall.
+  sbox(0.06, 3.44, 1.72, -4.91, y + 1.72, -2.93, MARBLE_DK);
+  S.box(0.06, 3.36, 7.8, -4.91, y + 5.12, -5.98, PLASTER, pG);
+  // Modern upper-left clerestory window with slim matte-black architectural mullions.
+  S.box(0.08, 1.68, 2.24, -4.88, y + 5.45, -7.65, "#eef8ff", { glow: 0.68 });
+  S.box(0.1, 0.045, 2.32, -4.87, y + 6.3, -7.65, CHARCOAL, cG);
+  S.box(0.1, 0.045, 2.32, -4.87, y + 4.6, -7.65, CHARCOAL, cG);
+  S.box(0.1, 1.74, 0.045, -4.87, y + 5.45, -8.78, CHARCOAL, cG);
+  S.box(0.1, 1.74, 0.045, -4.87, y + 5.45, -6.52, CHARCOAL, cG);
+  S.box(0.09, 1.68, 0.028, -4.86, y + 5.45, -7.65, CHARCOAL, cG);
 
-  // --- Right wall (x = 5): stair-hall cased opening (z = -9..-7 stays 100% open!) + paneled warm ivory ---
-  S.box(0.18, 3.44, 0.22, 4.85, y + 1.72, -9.11, IVORY_TRIM, itG);
-  S.box(0.18, 3.44, 0.22, 4.85, y + 1.72, -6.89, IVORY_TRIM, itG);
-  S.box(0.22, 0.26, 2.48, 4.85, y + 3.53, -8.0, IVORY_TRIM, itG);
-  S.box(0.06, 3.44, 4.72, 4.91, y + 1.72, -4.43, IVORY, iG);
-  S.box(0.08, 0.12, 4.74, 4.9, y + 0.06, -4.43, IVORY_TRIM, itG);
-  S.box(0.08, 0.07, 4.74, 4.9, y + 0.96, -4.43, IVORY_DEEP, idG);
-  for (const pz of [-5.85, -4.45, -3.05]) {
-    panelFrame(1.08, 0.62, 4.87, y + 0.51, pz, "x", IVORY_DEEP, idG);
-    panelFrame(1.08, 2.08, 4.87, y + 2.1, pz, "x", IVORY_DEEP, idG);
-  }
-  wallSconce(spot(api, 4.87, -4.45, Math.PI / 2, r), 2.05);
-  // Upper right wall: crisp slate-grey fascia strip matching the bridge + warm ivory above.
-  S.box(0.06, 1.28, 7.8, 4.91, y + 4.46, -5.98, SLATE, sG);
-  S.box(0.06, 1.7, 7.8, 4.91, y + 5.95, -5.98, IVORY, iG);
-  S.box(0.16, 0.16, 7.8, 4.84, y + 6.72, -5.98, IVORY_TRIM, itG);
+  // --- Right wall (x = 5): stair-hall opening (z = -9..-7 stays 100% open!) + fluted walnut & bouclé bench ---
+  S.box(0.1, 3.44, 0.1, 4.89, y + 1.72, -9.05, CHARCOAL, cG);
+  S.box(0.1, 3.44, 0.1, 4.89, y + 1.72, -6.95, CHARCOAL, cG);
+  S.box(0.12, 0.1, 2.2, 4.89, y + 3.49, -8.0, CHARCOAL, cG);
+  S.box(0.06, 3.44, 4.72, 4.91, y + 1.72, -4.43, PLASTER, pG);
+  S.box(0.04, 0.06, 4.72, 4.88, y + 0.03, -4.43, CHARCOAL);
+  // Center vertical fluted walnut panel flanked by sleek vertical warm LED channels.
+  flutedPanel(2.04, 3.38, 4.89, y + 1.73, -4.55, "x-");
+  for (const lz of [-5.59, -3.51]) S.box(0.018, 3.38, 0.018, 4.86, y + 1.73, lz, LED, { glow: 0.9 });
+  // Minimalist large framed monochrome abstract artwork above the bouclé bench.
+  S.box(0.026, 1.24, 1.02, 4.85, y + 1.78, -4.55, CHARCOAL, cG);
+  S.box(0.018, 1.16, 0.94, 4.84, y + 1.78, -4.55, "#f0ebe2", pG);
+  S.cyl(0.46, 0.46, 0.012, 4.83, y + 1.88, -4.48, "#d4c8b8", { rz: Math.PI / 2, tess: 20 });
+  S.ring(0.54, 0.018, 4.825, y + 1.7, -4.62, CHARCOAL, { rz: Math.PI / 2 });
+  S.box(0.01, 0.016, 0.46, 4.825, y + 1.48, -4.42, BRONZE, brG);
+  wallSconce(spot(api, 4.86, -6.15, Math.PI / 2, r), 2.05);
+  wallSconce(spot(api, 4.86, -3.05, Math.PI / 2, r), 2.05);
+  // Low upholstered cream bouclé bench tucked cleanly along the right feature wall (clear of all doors).
+  const benchSpot = spot(api, 4.48, -4.55, Math.PI / 2, r);
+  boucleBench(benchSpot, 1.54);
+  benchSpot.spot?.("sit", 0, 0.02, 0, { exit: [0, -0.78], reach: 1.4 });
+  r.occ.push([4.18, -5.36, 4.88, -3.74]);
 
-  // Subtle cream framing trim along the front curtain wall's upper beam (z = -9.92, never blocks front door).
-  S.box(9.84, 0.16, 0.16, 0, y + 6.72, -9.84, IVORY_TRIM, itG);
+  // Upper right wall: crisp stone fascia continuation + clean warm plaster above.
+  S.box(0.06, 0.34, 7.8, 4.91, y + 3.65, -5.98, CHARCOAL, cG);
+  S.box(0.06, 1.28, 7.8, 4.91, y + 4.46, -5.98, STONE, stG);
+  S.box(0.06, 1.7, 7.8, 4.91, y + 5.95, -5.98, PLASTER, pG);
 
-  // --- Back-left corner terracotta tiered fountain (animated drips + drip sound preserved) ---
-  const fountain = spot(api, -4.12, -2.92, 0, r);
+  // Slim matte-black architectural beam along the front curtain wall top (z = -9.88, never blocks front door).
+  S.box(9.84, 0.14, 0.14, 0, y + 6.72, -9.86, CHARCOAL, cG);
+
+  // --- Back-left corner modern dark-basalt tiered fountain (animated drips + drip sound preserved) ---
+  const fountain = spot(api, -4.08, -2.92, 0, r);
   tieredFountain(fountain);
   fountainDrips(fountain, api);
-  r.occ.push([-4.95, -3.78, -3.28, -2.1]);
+  r.occ.push([-4.95, -3.72, -3.3, -2.1]);
 
-  // --- Coastal greenery & tapered urns matching the reference photo ---
-  // Lush tall layered palm in a golden-tan pot beside the right stone pier.
-  coastalPalm(spot(api, 4.18, -3.28, 0.35, r), low);
-  r.occ.push([3.65, -3.8, 4.72, -2.75]);
-  // Dark bronze-brown tapered urn beside the left slate pier.
-  taperedUrn(spot(api, -4.42, -4.18, 0, r), 0.34, 0.24, 0.44, "#6f533e", "#58402e");
-  // Warm honey-tan tapered urn tucked beside the inner-right stone pier (clear of opening x = 1.4).
-  taperedUrn(spot(api, 1.94, -2.48, 0, r), 0.3, 0.2, 0.4, "#b8925a", "#9c7640");
+  // --- Modern indoor greenery in architectural planters ---
+  modernOliveTree(spot(api, 4.18, -2.68, 0.25, r), low);
+  r.occ.push([3.68, -3.18, 4.7, -2.18]);
+  minimalPlanter(spot(api, 1.98, -2.44, 0, r), 0.36, 0.44, "#dfd8cc");
+  minimalPlanter(spot(api, -3.28, -2.42, 0, r), 0.32, 0.38, "#33363b");
   return true;
 }
 
@@ -2345,6 +2432,7 @@ function theater(r, api) {
   // Centered at x = -9.85, leaving a generous 2.5 m wide walkway from the doorway (x = -6.2, z = -7).
   const tSofa = spot(api, -9.85, -4.95, Math.PI, r);
   plushTheaterSofa(tSofa, col);
+  for (const sx of [-1.25, 0, 1.25]) tSofa.spot("sit", sx, 0.02, -0.1, { exit: [sx, -0.95], reach: 1.7 });
   plushOttoman(spot(api, -11.35, -3.62, 0, r), 1.16, 0.84, col);
   plushOttoman(spot(api, -9.48, -3.62, 0, r), 1.16, 0.84, col);
   plushOttoman(spot(api, -8.23, -3.62, 0, r), 1.16, 0.84, col);
@@ -2445,11 +2533,14 @@ function gym(r, api) {
 
   // Stretch corner at the back left: mats and big bouncy balls.
   ["#7dcea0", "#9b8cff", "#ff8fab", "#5bc0eb"].forEach((hex, i) => {
-    K.box(0.7, 0.012, 1.8, -24.2 + i * 1.05, y + 0.05, 36.6, hex);
+    const mx = -24.2 + i * 1.05;
+    K.box(0.7, 0.012, 1.8, mx, y + 0.05, 36.6, hex);
+    api.ctx.spot?.({ kind: "stretch", x: mx, y: y + 0.056, z: 36.6, heading: Math.PI, exitX: mx, exitY: y + 0.05, exitZ: 35.4, reach: 1.35, floorY: y + 0.05 });
   });
   for (const [x, z, hex] of [[-19.6, 35.4, "#ff6b6b"], [-18.6, 36.7, "#5bc0eb"], [-19.8, 37.9, "#ffd23f"]]) {
     K.ball(0.65, x, y + 0.37, z, hex, { seg: 12 });
     box(x, y + 0.37, z, 0.55, 0.65, 0.55);
+    api.ctx.spot?.({ kind: "ball", x, y: y + 0.16, z, heading: Math.PI, exitX: x, exitY: y + 0.05, exitZ: z - 0.85, reach: 1.35, floorY: y + 0.05 });
   }
 
   // Weights on the right: rubber floor, dumbbell racks at the mirror, benches, a squat rack.
@@ -2463,6 +2554,7 @@ function gym(r, api) {
   bag.cyl(0.46, 0.46, 1.15, 0, 1.4, 0, "#c8102e", { tess: 14 });
   bag.cyl(0.48, 0.48, 0.06, 0, 1.97, 0, black, { tess: 14 });
   bag.solid(0.5, 1.2, 0.5, 0, 1.4, 0);
+  bag.spot("bag", 0, 0.05, 0.78, { exit: [0, 1.15], reach: 1.55 });
   ["#ff6b6b", "#ffd23f", "#7dcea0", "#5bc0eb", "#9b8cff", "#2a2c31"].forEach((hex, i) => {
     const d = 0.2 + i * 0.025;
     const z = 31 + i * 0.5;
@@ -2548,6 +2640,7 @@ function bike(p) {
   p.box(0.5, 0.05, 0.08, 0, 1.0, -0.5, "#2a2c31");
   p.box(0.26, 0.16, 0.03, 0, 1.08, -0.44, "#59f3ff", { glow: 0.6, rx: -0.5 });
   p.solid(0.5, 1.1, 1.1, 0, 0.55, 0);
+  p.spot("bike", 0, 0.45, 0.25, { exit: [0.75, 0.2], reach: 1.55 });
 }
 
 /** A flat bench; `press` adds the uprights and a loaded bar at the head end (-z). */
@@ -2560,6 +2653,8 @@ function bench(p, press = false) {
     for (const x of [-0.78, 0.78]) p.cyl(0.42, 0.42, 0.07, x, 1.2, -0.58, "#1d1f24", { rz: Math.PI / 2, tess: 14 });
   }
   p.solid(press ? 1.2 : 0.4, 0.5, 1.3, 0, 0.25, 0);
+  if (press) p.spot("bench", 0, 0.5, 0.08, { dry: 0, exit: [0.9, 0.1], reach: 1.65 });
+  else p.spot("sit", 0, 0.05, 0, { dry: Math.PI / 2, exit: [0.75, 0], reach: 1.4 });
 }
 
 function powerRack(p) {
@@ -2571,6 +2666,7 @@ function powerRack(p) {
   p.cyl(0.035, 0.035, 2.1, 0, 1.35, -0.6, "#c9ced4", { rz: Math.PI / 2, tess: 6 });
   for (const x of [-0.85, 0.85]) p.cyl(0.45, 0.45, 0.08, x, 1.35, -0.6, "#1d1f24", { rz: Math.PI / 2, tess: 14 });
   p.solid(1.4, 2.4, 1.3, 0, 1.2, 0);
+  p.spot("squat", 0, 0.07, 1.15, { exit: [0, 1.5], reach: 1.85 });
 }
 
 function elliptical(p) {
@@ -2582,6 +2678,7 @@ function elliptical(p) {
     p.cyl(0.04, 0.04, 0.7, x, 1.05, -0.15, "#9aa0a8", { tess: 6 });
   }
   p.solid(0.6, 1.5, 1.4, 0, 0.75, 0);
+  p.spot("elliptical", 0, 0.3, 0.18, { exit: [0.78, 0.2], reach: 1.55 });
 }
 
 /* ----------------------------------------------------- custom spa bathrooms */
@@ -2813,7 +2910,7 @@ function powderBath(r, api) {
   const tubZ = 11.31;
   const tubD = 1.15;
   const tubH = 0.58;
-  ctx.spot?.({ kind: "bath", x: cx, y: y - 0.14, z: tubZ, heading: Math.PI, exitX: cx, exitY: y, exitZ: tubZ - 1.05, reach: 1.85, floorY: y });
+  ctx.spot?.({ kind: "bath", x: cx, y: y - 0.04, z: tubZ, heading: Math.PI, exitX: cx, exitY: y, exitZ: tubZ - 1.05, reach: 1.85, floorY: y });
   K.box(iw, tubH, tubD, cx, y + tubH / 2, tubZ, BLK);
   // Subtle chamfered top rim + recessed dark glossy basin/water interior.
   K.box(iw - 0.58, 0.02, tubD - 0.28, cx, y + tubH + 0.004, tubZ - 0.02, BLK_GLOSS);
