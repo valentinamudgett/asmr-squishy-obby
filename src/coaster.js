@@ -30,7 +30,7 @@ export const RIDE_PAY = 1000;
 const SAVE_KEY = "asmr-squishy-obby:coaster";
 const MAX_EXTRA = 40;
 const STARTER = ["straight", "hill", "straight"];
-/** Far from the course and from the prison, up in the level-150 sky. */
+/** Far from the course, up in the level-150 sky. */
 const OX = -1100;
 const OY = 980;
 const OZ = -1100;
@@ -3180,7 +3180,7 @@ function parkCoasterYard(scene, root, on) {
     if (node === root || node.parent) continue;
     const name = node.name || "";
     if (!name.startsWith("coaster")) continue;
-    // Custom yard skies stay on their own root: the tower climb can show them too.
+    // Custom yard skies stay on their own root.
     if (name === "coaster-sky" || name.startsWith("coaster-sky")) continue;
     node.setParent(root);
   }

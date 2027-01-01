@@ -20,7 +20,7 @@ import { FOOT_OFFSET } from "./player.js";
  * `elevator`). The car rides a closed shaft between `stops`; each stop has a landing door on one of
  * the shaft's faces ("x0", "x1", "z0", "z1"), a call button, and a lit floor indicator over the door.
  * Walk in and press E (or tap Ride) to go to the next floor, or press a number key for that floor.
- * Like the prison lift in escape.js, the car only has a floor collider while it's parked, the
+ * The car only has a floor collider while it's parked, the
  * rider is carried while it moves, and every landing door is shut (with a collider) unless the car
  * is parked behind it with its doors open, so nobody steps into an empty shaft.
  *

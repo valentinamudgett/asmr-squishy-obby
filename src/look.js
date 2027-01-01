@@ -34,10 +34,9 @@ export const AGES = [
   { id: "adult", label: "Grown-up" },
 ];
 
-/** Roblox-style slim torso with chunky blocky legs, smooth human body, or classic all-blocky body. */
+/** Roblox-style slim torso with chunky blocky legs, or a classic all-blocky body. */
 export const SHAPES = [
   { id: "doll", label: t("shape.doll") },
-  { id: "human", label: t("shape.human") },
   { id: "blocky", label: t("shape.blocky") },
 ];
 
@@ -227,7 +226,9 @@ export function cleanLook(data) {
   if (BODIES.some((body) => body.id === data.body)) look.body = data.body;
   look.hair = HAIR_STYLES.some((style) => style.id === data.hair) ? data.hair : defaultHair(look.body);
   if (AGES.some((age) => age.id === data.age)) look.age = data.age;
-  if (SHAPES.some((shape) => shape.id === data.shape)) look.shape = data.shape;
+  // Old saves stored the retired smooth Human body. Wear Aesthetic instead so the avatar still shows.
+  if (data.shape === "human") look.shape = "doll";
+  else if (SHAPES.some((shape) => shape.id === data.shape)) look.shape = data.shape;
   if (HANDS.some((hand) => hand.id === data.hands)) look.hands = data.hands;
   if (data.face === CUSTOM_FACE || FACES.some((face) => face.id === data.face)) look.face = data.face;
   look.faceParts = cleanFaceParts(data.faceParts);

@@ -17,6 +17,7 @@ let airport = null;
 export function bindCityV2(city, cityUi, { blip, onCoins, onPaid, onToast, onSpot, camera, player = null }) {
   const shared = { crowd: null, onPaid, onCoins, onToast, onSpot, blip, camera };
   let household = null;
+  let stores = null;
   const parts = [];
 
   city.use((host) => {
@@ -26,7 +27,7 @@ export function bindCityV2(city, cityUi, { blip, onCoins, onPaid, onToast, onSpo
     const sports = createSportsPark(host, { shapes });
     household = createHousehold(host, { ...shared, sports });
     airport = createAirport(host, { ...shared, shapes });
-    const stores = createCityStores(host, { household, shapes, player, onCoins });
+    stores = createCityStores(host, { household, shapes, player, onCoins });
     parts.push(sports, household, airport, stores);
     const lookDir = new Vector3();
     let goal = null;
@@ -90,7 +91,8 @@ export function bindCityV2(city, cityUi, { blip, onCoins, onPaid, onToast, onSpo
   cityUi.addSheet(homeUi);
   const airUi = bindAirport(airport, { blip, isActive: () => city.active });
   cityUi.addSheet(airUi);
-  const sheets = [homeUi];
+  if (stores.petUi) cityUi.addSheet(stores.petUi);
+  const sheets = stores.petUi ? [homeUi, stores.petUi] : [homeUi];
 
   if (new URLSearchParams(location.search).has("debug")) window.__cityV2 = { city, household, airport, parts };
 

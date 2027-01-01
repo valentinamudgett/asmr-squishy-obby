@@ -156,7 +156,7 @@ function dress(outfit, clothes) {
 
 /**
  * `outfit` with the mix-and-match top, bottoms, and socks from `clothes` put on over it. Uniforms
- * (prisoner, police, shopkeepers) stay as they are.
+ * (police, shopkeepers) stay as they are.
  */
 export function wearClothes(outfit, clothes) {
   const own = outfit.id === CUSTOM_OUTFIT || OUTFITS.some((entry) => entry.id === outfit.id);

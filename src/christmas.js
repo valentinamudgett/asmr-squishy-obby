@@ -174,8 +174,7 @@ export function createChristmas(scene, { world, graphics, pads }) {
   }
 
   function dress(pad) {
-    // Capybara Prison keeps its own look in every game style.
-    if (dressed.has(pad) || !pad.mesh || pad.prison) return;
+    if (dressed.has(pad) || !pad.mesh) return;
     const record = { colors: null, visualMaterial: null, decor: [] };
     dressed.set(pad, record);
     if (pad.lavaDisc) {
@@ -208,7 +207,7 @@ export function createChristmas(scene, { world, graphics, pads }) {
   /** A tree and a candy cane on checkpoints, and now and then a present or a snowman at a pad's edge. */
   function decorate(pad, record) {
     if (pad.stair || typeof pad.index !== "number") return;
-    const top = pad.thickness ?? 0.4;
+    const top = (pad.thickness ?? 0.4) + (pad.keyRise ?? 0);
     const r = pad.walkRadius ?? 1;
     const add = (source, x, y, z, scale, yaw, extra) => {
       const mesh = source.createInstance(`${pad.id}-xm${record.decor.length}`);

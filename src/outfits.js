@@ -570,24 +570,6 @@ export function outfitFor(id, parts) {
   return id === CUSTOM_OUTFIT ? customOutfit(parts) : outfitById(id);
 }
 
-const PRISON_STRIPES = { type: "stripes", a: "#f4f1e8", b: "#1d1d22" };
-
-/** Worn only while you're in Capybara Prison. Not in OUTFITS, so it is never picked, sold, or saved. */
-export const PRISONER_OUTFIT = {
-  id: "prisoner",
-  label: "Prisoner stripes",
-  swatch: ["#f4f1e8", "#1d1d22"],
-  torso: PRISON_STRIPES,
-  overlay: "prisonNumber",
-  sleeve: PRISON_STRIPES,
-  forearm: "skin",
-  skirt: null,
-  thigh: PRISON_STRIPES,
-  shin: PRISON_STRIPES,
-  shoes: "#2a2a2e",
-  shoe: "skate",
-};
-
 const POLICE_NAVY = "#22325a";
 
 /**
@@ -643,7 +625,6 @@ export const DECORATOR_OUTFIT = {
 };
 
 export function outfitById(id) {
-  if (id === PRISONER_OUTFIT.id) return PRISONER_OUTFIT;
   if (id === POLICE_OUTFIT.id) return POLICE_OUTFIT;
   if (id === BUILDER_OUTFIT.id) return BUILDER_OUTFIT;
   if (id === DECORATOR_OUTFIT.id) return DECORATOR_OUTFIT;
@@ -1648,20 +1629,6 @@ const DECORATIONS = {
     ctx.textBaseline = "middle";
     ctx.fillText("7", size / 2, size * 0.56);
     ctx.fillRect(0, 0, size, size * 0.06);
-  },
-  prisonNumber(ctx, size) {
-    // A white name tag with an inmate number, sewn over the stripes.
-    ctx.fillStyle = "#fbf8f0";
-    roundRect(ctx, size * 0.24, size * 0.3, size * 0.52, size * 0.26, size * 0.03);
-    ctx.fill();
-    ctx.strokeStyle = "#1d1d22";
-    ctx.lineWidth = size * 0.02;
-    ctx.stroke();
-    ctx.fillStyle = "#1d1d22";
-    ctx.font = `800 ${Math.round(size * 0.17)}px Arial Black, Arial, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("100", size / 2, size * 0.44);
   },
   police(ctx, size) {
     // A shirt collar, buttons down the middle, two pocket flaps, and a gold star badge.

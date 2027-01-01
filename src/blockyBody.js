@@ -2,31 +2,38 @@ import { Mesh, Vector3, VertexBuffer, VertexData } from "@babylonjs/core";
 import { smoothstep } from "./geometry.js";
 
 // The box torso round the hip joint, before a build stretches it: half width and depth, bottom and top.
-const TORSO_HW = 0.15;
-const TORSO_HD = 0.082;
-const TORSO_BOTTOM = -0.09;
-const TORSO_TOP = 0.44;
-const TORSO_R = 0.024;
-const TORSO_BEVEL = 0.016;
+const TORSO_HW = 0.148;
+const TORSO_HD = 0.084;
+const TORSO_BOTTOM = -0.108;
+const TORSO_TOP = 0.428;
+const TORSO_R = 0.02;
+const TORSO_BEVEL = 0.014;
 // Arm and leg boxes across, as wide as the torso makes them whatever the build's limb thickness.
-const ARM_HW = 0.066;
-const ARM_HD = 0.074;
-const LEG_HW = 0.072;
-const LEG_HD = 0.078;
+const ARM_HW = 0.07;
+const ARM_HD = 0.072;
+const LEG_HW = 0.074;
+const LEG_HD = 0.076;
 const DOLL_LEG_HW = 0.079;
 const DOLL_LEG_HD = 0.082;
-const LIMB_R = 0.02;
+const LIMB_R = 0.018;
 // The arm box starts this far above its shoulder pivot, level with the top of the torso.
-const ARM_TOP = 0.05;
-const ARM_GAP = 0.006;
+const ARM_TOP = 0.058;
+// Negative so the arm tucks into the torso and the shoulder stays closed.
+const ARM_GAP = -0.008;
+const JOINT = 0.014;
+const NECK_HW = 0.05;
+const NECK_HD = 0.046;
+const NECK_TOP = 0.078;
 // Down the arm from the shoulder pivot: end of the sleeve, the wrist, and the bottom of the hand.
 const SLEEVE_END = -0.25;
 const WRIST = -0.43;
-const FIST = -0.54;
-const SHOE_H = 0.078;
+const FIST = -0.535;
+const SHOE_H = 0.08;
 const SOLE_H = 0.022;
-const SOCK_H = 0.088;
+const SOCK_H = 0.092;
 const SHORT_DROP = -0.042;
+const BLOCKY_SHORT_DROP = -0.128;
+const WAIST_BOTTOM = -0.104;
 const CORNER_STEPS = 4;
 const BEVEL_STEPS = 4;
 // Hair lies on a box instead of a rounded chest.
@@ -38,7 +45,7 @@ const BOX_POWER = 12;
  * from the smooth body's own torso meshes, so they show and hide with the outfit; `fit` swaps the
  * body in or out and returns where worn things go, and `dress` copies the outfit's materials.
  */
-export function buildBlockyBody(scene, { frame, arms, legs, torso, overlay, skirt, waist, midriff, beltStrap, buckle, necklace, hipCloth, held, keep, hipY, beltY, neckRadius }) {
+export function buildBlockyBody(scene, { frame, arms, legs, torso, overlay, skirt, waist, midriff, beltStrap, buckle, necklace, hipCloth, held, neck: neckMesh, keep, hipY, beltY, neckRadius }) {
   const own = [];
   const block = (name, parent, rows, options) => {
     const mesh = new Mesh(name, scene);
@@ -63,6 +70,11 @@ export function buildBlockyBody(scene, { frame, arms, legs, torso, overlay, skir
   frontPanel(panel, TORSO_HW, TORSO_HD, TORSO_R, -0.03, TORSO_TOP - TORSO_BEVEL, 0.0015);
   panel.setEnabled(false);
   own.push(panel);
+  const neckBox = block("blockyNeck", frame, box(TORSO_TOP + NECK_TOP, TORSO_TOP - 0.012, NECK_HW, NECK_HD, 0.012), {
+    top: "round",
+    bottom: "flat",
+    bevel: 0.01,
+  });
 
   // Flares out over the thighs like the smooth skirt, rounder at the hem.
   const skirtRows = [];
@@ -72,7 +84,7 @@ export function buildBlockyBody(scene, { frame, arms, legs, torso, overlay, skir
     skirtRows.push({ y, hw: TORSO_HW + grow, hd: TORSO_HD + grow, r: TORSO_R + grow * 0.8 });
   }
   const skirtBox = block("blockySkirt", skirt, skirtRows, { ...open, u: 1, v: 0.48, doubleSided: true });
-  const waistBox = block("blockyWaist", waist, bandRows(-0.088, 0.1, 0.004), open);
+  const waistBox = block("blockyWaist", waist, bandRows(WAIST_BOTTOM, 0.1, 0.004), open);
   let cutKey = "";
   const midriffBox = block("blockyMidriff", midriff, bandRows(0.07, 0.155, 0.0032), { ...open, u: 1, v: 1 });
   const beltBox = block("blockyBelt", beltStrap, bandRows(beltY - 0.022, beltY + 0.022, 0.005), { ...open, u: 6, v: 1 });
@@ -82,24 +94,24 @@ export function buildBlockyBody(scene, { frame, arms, legs, torso, overlay, skir
   own.push(buckleBox, ...buckleBox.getChildMeshes());
 
   const armBoxes = arms.map((arm) => [
-    block(`${arm.pivot.name}Block0`, arm.pivot, box(ARM_TOP, SLEEVE_END, ARM_HW, ARM_HD, LIMB_R), { top: "round", bevel: 0.02 }),
-    block(`${arm.pivot.name}Block1`, arm.pivot, box(SLEEVE_END, WRIST, ARM_HW, ARM_HD, LIMB_R), {}),
-    block(`${arm.pivot.name}Block2`, arm.pivot, box(WRIST, FIST, ARM_HW, ARM_HD, LIMB_R), { bottom: "round", bevel: 0.018 }),
+    block(`${arm.pivot.name}Block0`, arm.pivot, box(ARM_TOP, SLEEVE_END, ARM_HW, ARM_HD, LIMB_R), { top: "round", bevel: 0.016 }),
+    block(`${arm.pivot.name}Block1`, arm.pivot, box(SLEEVE_END + JOINT, WRIST, ARM_HW, ARM_HD, LIMB_R), {}),
+    block(`${arm.pivot.name}Block2`, arm.pivot, box(WRIST + JOINT, FIST, ARM_HW * 0.98, ARM_HD * 0.98, LIMB_R), { bottom: "round", bevel: 0.014 }),
   ]);
-  // The shin starts a little inside the thigh, so the knee doesn't open a gap when it bends.
+  // The thigh reaches up into the pelvis and the shin starts inside the thigh, so sitting and walking keep the joints closed.
   const knee = -legs[0].bend.position.y;
   const sole = hipY - knee;
   const legBoxes = legs.map((leg) => {
-    const shoe = block(`${leg.pivot.name}Block2`, leg.bend, box(SHOE_H - sole, SOLE_H - sole, LEG_HW * 1.03, LEG_HD * 1.06, LIMB_R), { top: "flat", bottom: "flat" });
-    shoe.position.z = 0.008;
-    const shoeSole = block(`${leg.pivot.name}BlockSole`, leg.bend, box(SOLE_H - sole, -sole, LEG_HW * 1.045, LEG_HD * 1.075, LIMB_R), { bottom: "round", bevel: 0.01 });
-    shoeSole.position.z = 0.008;
-    const sock = block(`${leg.pivot.name}BlockSock`, leg.bend, box(SHOE_H + SOCK_H - sole, SHOE_H - sole - 0.004, LEG_HW * 1.015, LEG_HD * 1.015, LIMB_R), { top: "flat", bottom: "open" });
-    const shortBand = block(`${leg.pivot.name}BlockShort`, leg.pivot, box(0.044, SHORT_DROP, LEG_HW * 1.03, LEG_HD * 1.03, LIMB_R), { top: "round", bottom: "flat", bevel: 0.008 });
-    const shortCuff = block(`${leg.pivot.name}BlockShortCuff`, leg.pivot, box(SHORT_DROP + 0.032, SHORT_DROP - 0.008, LEG_HW * 1.072, LEG_HD * 1.072, LIMB_R), { top: "round", bottom: "flat", bevel: 0.005 });
+    const shoe = block(`${leg.pivot.name}Block2`, leg.bend, box(SHOE_H - sole, SOLE_H - sole, LEG_HW * 1.04, LEG_HD * 1.08, LIMB_R), { top: "flat", bottom: "flat" });
+    shoe.position.z = 0.014;
+    const shoeSole = block(`${leg.pivot.name}BlockSole`, leg.bend, box(SOLE_H - sole, -sole, LEG_HW * 1.055, LEG_HD * 1.1, LIMB_R), { bottom: "round", bevel: 0.01 });
+    shoeSole.position.z = 0.014;
+    const sock = block(`${leg.pivot.name}BlockSock`, leg.bend, box(SHOE_H + SOCK_H - sole, SHOE_H - sole - 0.006, LEG_HW * 1.03, LEG_HD * 1.03, LIMB_R), { top: "flat", bottom: "open" });
+    const shortBand = block(`${leg.pivot.name}BlockShort`, leg.pivot, box(0.05, BLOCKY_SHORT_DROP, LEG_HW * 1.04, LEG_HD * 1.04, LIMB_R), { top: "round", bottom: "flat", bevel: 0.008 });
+    const shortCuff = block(`${leg.pivot.name}BlockShortCuff`, leg.pivot, box(BLOCKY_SHORT_DROP + 0.032, BLOCKY_SHORT_DROP - 0.008, LEG_HW * 1.08, LEG_HD * 1.08, LIMB_R), { top: "round", bottom: "flat", bevel: 0.005 });
     return {
-      thigh: block(`${leg.pivot.name}Block0`, leg.pivot, box(0.04, -knee, LEG_HW, LEG_HD, LIMB_R), { top: "round", bevel: 0.02 }),
-      shin: block(`${leg.pivot.name}Block1`, leg.bend, box(0.03, SHOE_H - sole, LEG_HW * 0.992, LEG_HD * 0.992, LIMB_R), {}),
+      thigh: block(`${leg.pivot.name}Block0`, leg.pivot, box(0.1, -knee, LEG_HW, LEG_HD, LIMB_R), { top: "flat", bevel: 0.012 }),
+      shin: block(`${leg.pivot.name}Block1`, leg.bend, box(0.048, SHOE_H - sole - 0.004, LEG_HW * 0.994, LEG_HD * 0.994, LIMB_R), {}),
       shoe,
       shoeSole,
       sock,
@@ -204,6 +216,7 @@ export function buildBlockyBody(scene, { frame, arms, legs, torso, overlay, skir
       }
       for (const mesh of smoothTorso()) mesh.isVisible = !full;
       for (const mesh of smoothLegs()) mesh.isVisible = !legsOn;
+      if (neckMesh) neckMesh.isVisible = !full;
       if (!legsOn) {
         unwrapExtras();
         hipCloth.position.copyFrom(hipClothHome);
@@ -273,10 +286,14 @@ export function buildBlockyBody(scene, { frame, arms, legs, torso, overlay, skir
       held.position.set(heldHome.x, heldHome.y, heldHome.z + ARM_HD * sz - 0.035);
 
       const top = hipY + TORSO_TOP * build.torso;
-      const neck = top + 0.03 * build.torso;
-      const ring = neckRadius * build.limb;
-      const section = (y) =>
-        y > top + 0.001 ? { halfWidth: ring, front: ring, back: ring } : { halfWidth: TORSO_HW * build.width, front: TORSO_HD * build.depth, back: TORSO_HD * build.depth };
+      const neck = top + 0.028 * build.torso;
+      const ring = Math.max(neckRadius * build.limb, NECK_HW * build.width * 0.9);
+      const neckBand = top + NECK_TOP * build.torso;
+      const section = (y) => {
+        if (y > neckBand) return { halfWidth: ring, front: ring, back: ring };
+        if (y > top + 0.001) return { halfWidth: NECK_HW * build.width, front: NECK_HD * build.depth, back: NECK_HD * build.depth };
+        return { halfWidth: TORSO_HW * build.width, front: TORSO_HD * build.depth, back: TORSO_HD * build.depth };
+      };
       const pendantY = neck - 0.075 * build.torso;
       necklace.fit(neck + 0.004 * build.torso, ring, pendantY, section(pendantY).front);
       return {
@@ -284,6 +301,8 @@ export function buildBlockyBody(scene, { frame, arms, legs, torso, overlay, skir
         top: top - 0.03 * build.torso,
         neck,
         neckRadius: ring,
+        hipHalfWidth: TORSO_HW * build.width,
+        hipDepth: TORSO_HD * build.depth,
         section,
         power: BOX_POWER,
         band(mesh, from, to, grow) {
@@ -302,6 +321,7 @@ export function buildBlockyBody(scene, { frame, arms, legs, torso, overlay, skir
         skirtBox.material = skirt.material;
         midriffBox.material = midriff.material;
         beltBox.material = beltStrap.material;
+        if (neckMesh) neckBox.material = neckMesh.material;
         // Same hem as the smooth body. A long top meets the pants at the waist; a crop leaves skin between.
         const shirtHem = outfit.crop ? (outfit.cropTo ?? 0.2) : 0.07;
         const pantsTop = outfit.crop ? Math.min(outfit.cropFrom ?? 0, shirtHem - 0.05) : shirtHem;
@@ -317,7 +337,7 @@ export function buildBlockyBody(scene, { frame, arms, legs, torso, overlay, skir
           });
           frontPanel(panel, TORSO_HW, TORSO_HD, TORSO_R, shirtHem, TORSO_TOP - TORSO_BEVEL, 0.0015);
           // Pants cover the hips and tuck a little under a long top so the seam doesn't open.
-          shell(waistBox, bandRows(-0.088, pantsTop + (outfit.crop ? 0 : 0.012), 0.004), { ...open, u: 1.5, v: 0.48 });
+          shell(waistBox, bandRows(WAIST_BOTTOM, pantsTop + (outfit.crop ? 0 : 0.012), 0.004), { ...open, u: 1.5, v: 0.48 });
           if (shirtHem - pantsTop > 0.03) shell(midriffBox, bandRows(pantsTop, shirtHem, 0.005), { ...open, u: 1, v: 1 });
         }
         waistBox.material = waist.material;
@@ -325,8 +345,9 @@ export function buildBlockyBody(scene, { frame, arms, legs, torso, overlay, skir
       }
       const baggy = mode === "doll" && Boolean(outfit.baggy) ? 1.1 : 1;
       for (const mesh of legMeshes) mesh.scaling.set(lastSx * lastLegMulX * baggy, 1, lastSz * lastLegMulZ * baggy);
-      const { shortMat = null, shortDrop = SHORT_DROP, cuffMat = null, sockMat = null, soleMat = null } = extras;
-      const drop = shortDrop ?? SHORT_DROP;
+      const fallbackDrop = mode === "blocky" ? BLOCKY_SHORT_DROP : SHORT_DROP;
+      const { shortMat = null, shortDrop = fallbackDrop, cuffMat = null, sockMat = null, soleMat = null } = extras;
+      const drop = shortDrop ?? fallbackDrop;
       const dropChanged = Boolean(shortMat) && !outfit.skirt && drop !== lastShortDrop;
       if (dropChanged) lastShortDrop = drop;
       legs.forEach((leg, i) => {
@@ -339,8 +360,8 @@ export function buildBlockyBody(scene, { frame, arms, legs, torso, overlay, skir
         entry.shortBand.setEnabled(hasShort);
         if (hasShort) {
           if (dropChanged) {
-            shell(entry.shortBand, box(0.044, drop, LEG_HW * 1.03, LEG_HD * 1.03, LIMB_R), { top: "round", bottom: "flat", bevel: 0.008 });
-            shell(entry.shortCuff, box(drop + 0.032, drop - 0.008, LEG_HW * 1.072, LEG_HD * 1.072, LIMB_R), { top: "round", bottom: "flat", bevel: 0.005 });
+            shell(entry.shortBand, box(0.05, drop, LEG_HW * 1.04, LEG_HD * 1.04, LIMB_R), { top: "round", bottom: "flat", bevel: 0.008 });
+            shell(entry.shortCuff, box(drop + 0.032, drop - 0.008, LEG_HW * 1.08, LEG_HD * 1.08, LIMB_R), { top: "round", bottom: "flat", bevel: 0.005 });
           }
           entry.shortBand.material = shortMat;
         }

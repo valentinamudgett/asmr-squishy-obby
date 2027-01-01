@@ -5,7 +5,7 @@ function girl(look) {
   return {
     body: "girl",
     age: "teen",
-    shape: "human",
+    shape: "doll",
     bow: false,
     necklace: false,
     headband: false,

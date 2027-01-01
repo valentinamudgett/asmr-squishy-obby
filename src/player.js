@@ -239,6 +239,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
   // The moving pad under the feet and where it was last frame. Its step is applied to the body directly.
   let ridePad = null;
   const rideFrom = new Vector3();
+  let rideTurn = 0;
   const rideVelocity = new Vector3();
   let dragging = false;
   let lastX = 0;
@@ -592,7 +593,7 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       controller.setVelocity(Vector3.Zero());
       controller.setPosition(spot);
       position.copyFrom(spot);
-      // Ride headings (car, zipline, tower) already turn on their own. Stay glued to them.
+      // Ride headings (car) already turn on their own. Stay glued to them.
       facing = lerpAngle(facing, nextFacing, 1 - Math.exp(-10 * dt));
       bodySteer = 0;
       lastSteerTarget = null;
@@ -657,6 +658,17 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
         // and the pad slides out from under you.
         const at = ridePad.mesh.position;
         rideVelocity.set(at.x - rideFrom.x, at.y - rideFrom.y, at.z - rideFrom.z);
+        if (ridePad.twirl) {
+          // A spinning dumpling slips under your feet: it only drifts you round its middle, and turns you with that.
+          const turn = Math.max(-0.5, Math.min(0.5, ridePad.twirl.drift - rideTurn));
+          const ox = position.x - at.x;
+          const oz = position.z - at.z;
+          const c = Math.cos(turn);
+          const s = Math.sin(turn);
+          rideVelocity.x += ox * c + oz * s - ox;
+          rideVelocity.z += -ox * s + oz * c - oz;
+          facing += turn;
+        }
         position.addInPlace(rideVelocity);
         controller.setPosition(position);
         rideVelocity.scaleInPlace(1 / dt);
@@ -910,7 +922,10 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       }
       coastFacing(dt);
       // Keep the camera behind the avatar. After a drag while standing still, hold the view until you move.
-      if (!dragging && steerPause <= 0 && !lookedAround) {
+      // Standing on a turning dumpling turns only the avatar, so the view doesn't spin.
+      const twirling = Boolean(ridePad?.twirl);
+      const still = wish.lengthSquared() <= 0.4;
+      if (!dragging && steerPause <= 0 && !lookedAround && !(twirling && still)) {
         yaw = lerpAngle(yaw, facing, 1 - Math.exp(-FOLLOW_TURN * dt));
       }
 
@@ -922,9 +937,12 @@ export function createPlayer(scene, spawn, hooks, heading = 0) {
       // Tread edges and bobbing pads drop the feet for a few frames. Keep running through those.
       const hopping = state !== "ON_GROUND" && !launched && airTime < STEP_HOP_SECONDS;
       const under = hooks.findPad(foot);
-      if (state === "ON_GROUND") ridePad = under?.motion ? under : null;
+      if (state === "ON_GROUND") ridePad = under?.motion || under?.twirl ? under : null;
       else if (!hopping || under !== ridePad) ridePad = null;
-      if (ridePad) rideFrom.copyFrom(ridePad.mesh.position);
+      if (ridePad) {
+        rideFrom.copyFrom(ridePad.mesh.position);
+        rideTurn = ridePad.twirl?.drift ?? 0;
+      }
 
       return {
         position,

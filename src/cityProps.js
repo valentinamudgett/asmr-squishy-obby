@@ -170,6 +170,51 @@ export function createMaterials(scene) {
         }
       }, { spec: 0.02 });
     },
+    /** Running-bond brick with mortar, so store walls read as masonry instead of flat paint. */
+    brick(id, brickHex, mortarHex = "#d8cfc3", { seed = 19, spec = 0.04 } = {}) {
+      return cachedTex(`brick-${id}`, 256, (ctx, size) => {
+        const [r, g, b] = hexRgb(brickHex);
+        const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+        const rand = rng(seed);
+        ctx.fillStyle = mortarHex;
+        ctx.fillRect(0, 0, size, size);
+        const bw = 32;
+        const bh = 14;
+        const gap = 3;
+        for (let row = 0, y = 0; y < size + bh; row += 1, y += bh + gap) {
+          const ox = row % 2 ? bw / 2 : 0;
+          for (let x = -bw; x < size + bw; x += bw + gap) {
+            const d = (rand() - 0.5) * 28;
+            ctx.fillStyle = `rgb(${clamp(r + d)},${clamp(g + d * 0.82)},${clamp(b + d * 0.7)})`;
+            ctx.fillRect(x + ox, y, bw, bh);
+            ctx.fillStyle = `rgba(255,255,255,${0.04 + rand() * 0.06})`;
+            ctx.fillRect(x + ox, y, bw, 2);
+          }
+        }
+      }, { spec });
+    },
+    /** Painted clapboard with plank seams, for wood storefronts. */
+    wood(id, hex, { seed = 23, spec = 0.06 } = {}) {
+      return cachedTex(`wood-${id}`, 256, (ctx, size) => {
+        const [r, g, b] = hexRgb(hex);
+        const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+        const rand = rng(seed);
+        ctx.fillStyle = hex;
+        ctx.fillRect(0, 0, size, size);
+        const plank = 18;
+        for (let y = 0; y < size; y += plank) {
+          const d = (rand() - 0.5) * 18;
+          ctx.fillStyle = `rgb(${clamp(r + d)},${clamp(g + d * 0.9)},${clamp(b + d * 0.75)})`;
+          ctx.fillRect(0, y, size, plank - 2);
+          ctx.fillStyle = "rgba(40,28,18,0.22)";
+          ctx.fillRect(0, y + plank - 2, size, 2);
+          for (let i = 0; i < 10; i += 1) {
+            ctx.fillStyle = `rgba(${clamp(r - 18)},${clamp(g - 14)},${clamp(b - 10)},0.12)`;
+            ctx.fillRect(rand() * size, y + 3 + rand() * 10, 18 + rand() * 40, 1);
+          }
+        }
+      }, { spec });
+    },
     /** A wall with one window in each tile. Boxes repeat it with their face UVs. */
     windows(id, wall, trim, glass) {
       let material = windows.get(id);
@@ -297,6 +342,72 @@ export function createKit(scene, parent, mats) {
     return mesh;
   };
   return kit;
+}
+
+/**
+ * Framed shop window facing -z. Interior color, a shelf, and simple goods sit behind the glass.
+ * `z` is the street face of the frame.
+ */
+export function shopPane(k, x, y, z, w, h, look = {}) {
+  const frame = look.frame ?? "#2a3138";
+  const glass = look.glass ?? "#cfe8f4";
+  const room = look.room ?? "#3b2c28";
+  const glow = look.glow ?? 0.12;
+  k.box(w + 0.18, h + 0.18, 0.1, x, y, z, frame);
+  if (look.inside !== false) {
+    k.box(w - 0.04, h - 0.04, 0.04, x, y, z + 0.05, room);
+    if (look.shelf !== false) k.box(w - 0.28, 0.06, 0.12, x, y - h * 0.18, z + 0.03, look.sill ?? "#c4a574");
+    if (look.goods) {
+      for (const g of look.goods) k.box(g.w, g.h, 0.1, x + g.x, y + g.y, z + 0.02, g.hex);
+    }
+  }
+  k.box(w - 0.1, h - 0.1, 0.035, x, y, z - 0.04, glass, { alpha: look.alpha ?? 0.4, glow });
+  k.box(0.055, h - 0.12, 0.05, x, y, z - 0.055, frame);
+  k.box(w - 0.12, 0.05, 0.05, x, y, z - 0.055, frame);
+  k.box(w + 0.32, 0.1, 0.22, x, y - h / 2 - 0.1, z - 0.02, look.sill ?? "#d5cdc0");
+}
+
+/** Closed glass shop door facing -z, with a metal pull and a sidewalk threshold. */
+export function shopDoor(k, x, z, look = {}) {
+  const frame = look.frame ?? "#2a3138";
+  const glass = look.glass ?? "#cdeeff";
+  const w = look.w ?? 1.7;
+  const h = look.h ?? 2.42;
+  k.box(w + 0.22, h + 0.16, 0.12, x, h / 2 + 0.04, z, frame);
+  k.box(w - 0.08, h - 0.1, 0.04, x, h / 2, z + 0.04, look.room ?? "#2c2420");
+  k.box(w - 0.16, h - 0.18, 0.035, x, h / 2, z - 0.04, glass, { alpha: 0.38, glow: look.glow ?? 0.14 });
+  k.box(0.06, h - 0.16, 0.05, x, h / 2, z - 0.055, frame);
+  k.box(0.07, 0.42, 0.07, x - w * 0.28, 1.18, z - 0.09, "#dfe6ec");
+  k.box(w + 0.55, 0.08, 0.46, x, 0.05, z - 0.22, look.step ?? "#cfc6b8");
+}
+
+/** Open walk-in doorway: jambs, header, threshold, and a door leaf parked inside. */
+export function shopEntry(k, x, z, look = {}) {
+  const frame = look.frame ?? "#5a3b2a";
+  const w = look.w ?? 1.7;
+  const h = look.h ?? 2.45;
+  k.box(0.12, h, 0.16, x - w / 2, h / 2, z, frame);
+  k.box(0.12, h, 0.16, x + w / 2, h / 2, z, frame);
+  k.box(w + 0.12, 0.14, 0.16, x, h + 0.02, z, frame);
+  k.box(w - 0.08, 0.08, 0.06, x, h - 0.18, z - 0.02, look.glass ?? "#cfe8f4", { alpha: 0.42, glow: 0.1 });
+  k.box(0.08, h - 0.2, 0.62, x + w / 2 + 0.28, h / 2 - 0.04, z + 0.28, look.leaf ?? frame);
+  k.box(0.06, 0.28, 0.06, x + w / 2 + 0.22, 1.15, z + 0.08, "#dfe6ec");
+  k.box(w + 0.7, 0.08, 0.5, x, 0.05, z - 0.24, look.step ?? "#cfc6b8");
+}
+
+/** Striped canvas awning with a hanging valance and two metal arms. Faces -z. */
+export function shopAwning(k, x, z, w, color, look = {}) {
+  const stripes = look.stripes ?? 6;
+  const y = look.y ?? 3.18;
+  const depth = look.depth ?? 1.55;
+  const stripeW = w / stripes;
+  for (let s = 0; s < stripes; s += 1) {
+    const ax = x - w / 2 + (s + 0.5) * stripeW;
+    k.box(stripeW + 0.02, 0.1, depth, ax, y, z - depth / 2, s % 2 ? "#ffffff" : color, { rx: look.tilt ?? -0.32 });
+  }
+  k.box(w + 0.08, 0.26, 0.08, x, y - 0.4, z - depth + 0.06, color);
+  k.box(0.06, 0.06, depth - 0.15, x - w / 2 + 0.18, y - 0.16, z - depth / 2, "#5a6168");
+  k.box(0.06, 0.06, depth - 0.15, x + w / 2 - 0.18, y - 0.16, z - depth / 2, "#5a6168");
 }
 
 /** A painted board, readable from both sides. Returns its meshes and what to dispose with it. */
@@ -772,55 +883,51 @@ export const OUTSIDE = {
     }
 
     // Outer 5 front glass facets with center thin black vertical mullion & horizontal mullions.
-    // On the center facet (f === 0), the lower section hosts the grand double front entry doors.
+    // The lower center bay is the glass double-door, drawn in the same glass-wall language.
     const aGlass = apothem(R);
     const wGlass = facetW(R);
     const doorZ = cz - aGlass;
-    const doorH = 3.8;
-    const doorTopY = plinthTop + doorH;
+    const doorTopY = 6.85;
+    const doorH = doorTopY - plinthTop;
     for (const f of [-2, -1, 0, 1, 2]) {
       const ang = Math.PI + f * step;
       const fx = Math.sin(ang) * aGlass;
       const fz = cz + Math.cos(ang) * aGlass;
-      if (f === 0) {
-        const upH = towerTop - doorTopY;
-        const upMidY = (doorTopY + towerTop) / 2;
-        k.box(wGlass - 0.12, upH, 0.06, fx, upMidY, fz, glass, { alpha: 0.28, ry: ang });
-        k.box(0.11, upH, 0.16, fx, upMidY, fz, metal, { ry: ang });
-        for (const my of [doorTopY + 0.06, 6.85, towerTop - 0.1]) {
-          k.box(wGlass, 0.12, 0.16, fx, my, fz, metal, { ry: ang });
-        }
-      } else {
-        k.box(wGlass - 0.12, glassH, 0.06, fx, glassMidY, fz, glass, { alpha: 0.28, ry: ang });
-        // Center vertical black mullion.
-        k.box(0.11, glassH, 0.16, fx, glassMidY, fz, metal, { ry: ang });
-        // Horizontal black mullions (bottom, mid, top).
-        for (const my of [plinthH + 0.12, 6.85, towerTop - 0.1]) {
-          k.box(wGlass, 0.12, 0.16, fx, my, fz, metal, { ry: ang });
-        }
+      k.box(wGlass - 0.12, glassH, 0.06, fx, glassMidY, fz, glass, { alpha: 0.28, ry: ang });
+      // Center vertical black mullion.
+      k.box(0.11, glassH, 0.16, fx, glassMidY, fz, metal, { ry: ang });
+      // Horizontal black mullions (bottom, mid, top).
+      for (const my of [plinthH + 0.12, 6.85, towerTop - 0.1]) {
+        k.box(wGlass, 0.12, 0.16, fx, my, fz, metal, { ry: ang });
       }
     }
-    // Grand dark-walnut double front entry doors centered in the front glass facet (`x = 0`).
-    const doorW = 2.65;
+    // Glass double front doors in the lower center bay: same glass tone, metal, and mullion thickness.
+    const doorW = Math.min(2.72, wGlass - 0.22);
     const doorY = plinthTop + doorH / 2;
-    k.box(doorW + 0.18, doorH + 0.14, 0.34, 0, doorY, doorZ - 0.02, "#191715");
-    k.box(doorW - 0.14, doorH - 0.12, 0.24, 0, doorY, doorZ - 0.14, "#4b3324");
-    // Center seam dividing the two door leaves.
-    k.box(0.05, doorH - 0.12, 0.28, 0, doorY, doorZ - 0.16, "#1f150f");
-    // Long vertical brushed-brass pull handles.
-    const handleY = plinthTop + 1.72;
-    const handleH = 1.42;
+    const leafGap = 0.055;
+    const leafW = (doorW - leafGap * 2) / 2;
     for (const side of [-1, 1]) {
-      const hx = side * 0.24;
-      k.box(0.06, handleH, 0.06, hx, handleY, doorZ - 0.38, "#c29b61", { glow: 0.2 });
-      for (const dy of [-handleH * 0.36, handleH * 0.36]) {
-        k.box(0.05, 0.05, 0.16, hx, handleY + dy, doorZ - 0.30, "#9e7c52");
+      const lx = side * (leafGap + leafW / 2);
+      k.box(leafW, doorH - 0.18, 0.05, lx, doorY, doorZ - 0.02, glass, { alpha: 0.36 });
+      k.box(0.11, doorH - 0.08, 0.16, side * (doorW / 2), doorY, doorZ - 0.01, metal);
+      k.box(leafW, 0.12, 0.16, lx, plinthTop + 0.08, doorZ - 0.01, metal);
+      k.box(leafW, 0.12, 0.16, lx, doorTopY - 0.08, doorZ - 0.01, metal);
+    }
+    // Center meeting stile matching the facet mullion.
+    k.box(0.11, doorH - 0.08, 0.16, 0, doorY, doorZ - 0.01, metal);
+    // Slim brass pulls so the glass leaves still read as doors.
+    const handleY = plinthTop + 1.72;
+    const handleH = 1.28;
+    for (const side of [-1, 1]) {
+      const hx = side * 0.22;
+      k.box(0.07, handleH, 0.07, hx, handleY, doorZ - 0.16, "#e6c57a");
+      for (const dy of [-handleH * 0.38, handleH * 0.38]) {
+        k.box(0.05, 0.05, 0.12, hx, handleY + dy, doorZ - 0.1, "#c4a15a");
       }
     }
-    // Thin dark-charcoal canopy eyebrow above the front doors + warm recessed downlights.
-    k.box(doorW + 0.65, 0.2, 1.05, 0, doorTopY + 0.12, doorZ - 0.52, metal);
+    // Warm recessed downlights on the door header, flush with the glass wall.
     for (const lx of [-0.72, 0.72]) {
-      k.cyl(0.2, 0.2, 0.03, lx, doorTopY + 0.01, doorZ - 0.62, warm, { glow: 1.0, tess: 10 });
+      k.cyl(0.16, 0.16, 0.03, lx, doorTopY - 0.14, doorZ - 0.08, warm, { glow: 1.0, tess: 10 });
     }
     // Thin dark doormat on the plinth porch right outside the double doors.
     k.box(2.0, 0.025, 0.78, 0, plinthTop + 0.015, doorZ - 0.68, "#332c26");

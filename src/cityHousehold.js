@@ -7,6 +7,7 @@ import { t } from "./i18n.js";
 import { makeButton, makeHudButton, makeSheet, passengerSeats, randomIn, seatToWorld, seeded, turnToward, buildMarker } from "./cityShared.js";
 import { bindLookEditor } from "./cityLookEditor.js";
 import { sportById } from "./citySports.js";
+import { cleanPetLook, drawPetPreview, petLook, petLooks } from "./cityPets.js";
 
 const SAVE_KEY = "asmr-squishy-obby:city-household";
 
@@ -97,6 +98,10 @@ export function createHousehold(host, { onPaid, sports = null }) {
   let roomKey = null;
   let rects = null;
   let lastFoot = null;
+  let lastHere = null;
+  let previewWant = null;
+  let previewPet = null;
+  let previewKey = "";
   let walkHeading = 0;
   let atHome = false;
   let wasDriving = false;
@@ -119,7 +124,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
       tag: null,
       bubble: null,
       x: 0,
-      y: 0,
+      y: host.at.y + host.ground,
       z: 0,
       heading: 0,
       moving: false,
@@ -140,7 +145,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
   /** Builds the member's body, name tag, and bubble the first time they're seen. */
   function bodyOf(member) {
     if (member.group === "pet") {
-      member.pet ??= buildPet(host, member.kind);
+      member.pet ??= buildPet(host, member.kind, member.petLook);
     } else if (!member.avatar) {
       const avatar = buildAvatar(scene);
       avatar.apply(member.look);
@@ -199,7 +204,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
     try {
       localStorage.setItem(
         SAVE_KEY,
-        JSON.stringify({ needsOn, nextId, members: members.map(({ id, kind, name, seed, needs, follow, look }) => ({ id, kind, name, seed, needs, follow, look })) }),
+        JSON.stringify({ needsOn, nextId, members: members.map(({ id, kind, name, seed, needs, follow, look, petLook }) => ({ id, kind, name, seed, needs, follow, look, petLook })) }),
       );
     } catch {
       // Private mode: the household just won't persist.
@@ -213,7 +218,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
     return Boolean(kind) && members.length < MAX_MEMBERS && countOf(kindId) < kind.max;
   }
 
-  function add(kindId) {
+  function add(kindId, chosenLook) {
     const kind = kindOf(kindId);
     if (!kind) return "bad";
     if (members.length >= MAX_MEMBERS) return "full";
@@ -231,6 +236,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
     };
     if (kind.group === "family") data.needs = Object.fromEntries(NEEDS.map((need) => [need.id, 80 + rand() * 20]));
     if (look) data.look = look;
+    if (kindId === "dog" || kindId === "cat") data.petLook = cleanPetLook(kindId, chosenLook);
     members.push(spawn(data));
     rects = null;
     save();
@@ -527,6 +533,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
       if (!member.placed || dist > 24 || Math.abs(member.y - foot.y) > 3) {
         member.x = tx;
         member.z = tz;
+        member.y = foot.y;
         member.heading = heading;
         member.yawRate = 0;
         member.placed = true;
@@ -593,9 +600,11 @@ export function createHousehold(host, { onPaid, sports = null }) {
         time,
       });
       top = feet + avatar.height * member.scale;
-    } else {
+    } else if (member.pet) {
       member.pet.update(dt, member, time);
       top = member.y + member.pet.height;
+    } else {
+      return;
     }
     member.wave = Math.max(0, member.wave - dt);
     member.tag.update(member.x, top, member.z);
@@ -604,8 +613,34 @@ export function createHousehold(host, { onPaid, sports = null }) {
 
   function hideAll() {
     for (const member of members) setShown(member, false);
+    previewPet?.dispose();
+    previewPet = null;
+    previewKey = "";
     stop.show(false);
     sportStop.show(false);
+  }
+
+  function posePetPreview(here, heading, time) {
+    if (!previewWant) {
+      previewPet?.dispose();
+      previewPet = null;
+      previewKey = "";
+      return;
+    }
+    const key = `${previewWant.kind}:${previewWant.look}`;
+    if (!previewPet || previewKey !== key) {
+      previewPet?.dispose();
+      previewPet = buildPet(host, previewWant.kind, previewWant.look);
+      previewKey = key;
+    }
+    previewPet.setShown(true);
+    previewPet.update(0, {
+      x: here.x + Math.cos(heading) * 1.15,
+      y: here.y,
+      z: here.z - Math.sin(heading) * 1.15,
+      heading,
+      moving: false,
+    }, time);
   }
 
   /** Yaw toward `target` with a built-up rate, so a new direction arcs instead of snapping. */
@@ -779,6 +814,8 @@ export function createHousehold(host, { onPaid, sports = null }) {
     lastFoot = { x: foot.x, z: foot.z };
     const heading = driving ? host.car.heading : walkHeading;
     const here = driving ? { x: host.at.x + host.car.x, y: host.at.y + host.ground, z: host.at.z + host.car.z } : foot;
+    lastHere = here;
+    posePetPreview(here, heading, time);
 
     if (needsOn) {
       for (const member of members) {
@@ -812,6 +849,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
       const place = placeOf(member);
       const shown = place === "withYou" || (place === "home" && inHome) || (place === "sport" && !info);
       setShown(member, shown);
+      if (shown && member.group === "pet") bodyOf(member);
       if (!shown) {
         member.seat = null;
         continue;
@@ -911,6 +949,7 @@ export function createHousehold(host, { onPaid, sports = null }) {
         follow: member.follow,
         place: placeOf(member),
         look: member.look ? { ...member.look } : null,
+        petLook: member.petLook ?? null,
       }));
     },
     /** Saves a new look for a person in the household and puts it on them right away. */
@@ -1008,6 +1047,11 @@ export function createHousehold(host, { onPaid, sports = null }) {
       hideAll();
       roomKey = null;
       lastFoot = null;
+      lastHere = null;
+    },
+    setPetPreview(kind, look) {
+      previewWant = kind ? { kind, look } : null;
+      if (lastHere) posePetPreview(lastHere, walkHeading, 0);
     },
     update,
   };
@@ -1055,6 +1099,9 @@ export function bindHousehold(household, { blip, onToast, isActive }) {
     sheet.root.hidden = true;
     armed = null;
     editing = null;
+    picking = null;
+    pickBox.hidden = true;
+    household.setPetPreview(null);
     editor.stop();
   };
   const sheet = makeSheet("city-household", { kickerKey: "house.kicker", titleKey: "house.title", t, onClose: close });
@@ -1070,6 +1117,22 @@ export function bindHousehold(household, { blip, onToast, isActive }) {
   addTitle.textContent = t("house.addTitle");
   const addRow = document.createElement("div");
   addRow.className = "city-member-add";
+  const pickBox = document.createElement("div");
+  pickBox.className = "city-pet-pick";
+  pickBox.hidden = true;
+  const pickNote = document.createElement("p");
+  pickNote.className = "note";
+  const pickView = document.createElement("canvas");
+  pickView.className = "city-pet-pick-view";
+  pickView.width = 280;
+  pickView.height = 168;
+  pickView.setAttribute("role", "img");
+  const pickTypes = document.createElement("div");
+  pickTypes.className = "city-pet-pick-types";
+  const pickActions = document.createElement("div");
+  pickActions.className = "city-pet-pick-actions";
+  pickBox.append(pickNote, pickView, pickTypes, pickActions);
+  let picking = null;
   const tools = document.createElement("div");
   tools.className = "city-v2-tools";
   const needsLabel = document.createElement("label");
@@ -1096,7 +1159,7 @@ export function bindHousehold(household, { blip, onToast, isActive }) {
   const note = document.createElement("p");
   note.className = "note";
   note.setAttribute("aria-live", "polite");
-  sheet.body.append(intro, list, addTitle, addRow, tools, note);
+  sheet.body.append(intro, list, addTitle, addRow, pickBox, tools, note);
 
   needsBox.addEventListener("change", () => {
     household.needsOn = needsBox.checked;
@@ -1122,6 +1185,7 @@ export function bindHousehold(household, { blip, onToast, isActive }) {
       household.needsOn,
       household.atHome,
       armed,
+      picking,
     ]);
 
   const render = () => {
@@ -1149,7 +1213,8 @@ export function bindHousehold(household, { blip, onToast, isActive }) {
       const name = document.createElement("strong");
       name.textContent = member.name;
       const sub = document.createElement("small");
-      sub.textContent = `${t(kind.nameKey)} · ${placeText(member.place)}`;
+      const typeName = member.petLook ? t(petLook(member.kind, member.petLook).nameKey) : t(kind.nameKey);
+      sub.textContent = `${member.petLook ? `${t(kind.nameKey)} · ${typeName}` : t(kind.nameKey)} · ${placeText(member.place)}`;
       words.append(name, sub);
       head.append(face, words);
       card.append(head);
@@ -1251,7 +1316,14 @@ export function bindHousehold(household, { blip, onToast, isActive }) {
     );
     for (const kind of MEMBER_KINDS) {
       addRow.append(
-        makeButton(`${kind.emoji} ${t(kind.nameKey)}`, "", () => {
+        makeButton(`${kind.emoji} ${t(kind.nameKey)}`, picking?.kind === kind.id ? "is-use" : "", () => {
+          if (kind.id === "dog" || kind.id === "cat") {
+            picking = { kind: kind.id, look: petLooks(kind.id)[0].id };
+            household.setPetPreview(picking.kind, picking.look);
+            note.textContent = t(kind.id === "dog" ? "house.pickDog" : "house.pickCat");
+            render();
+            return;
+          }
           const result = household.add(kind.id);
           if (result === "ok") {
             blip?.("ding");
@@ -1260,6 +1332,41 @@ export function bindHousehold(household, { blip, onToast, isActive }) {
           else if (result === "max") note.textContent = t("house.maxKind");
           render();
         }, !household.canAdd(kind.id)),
+      );
+    }
+    pickBox.hidden = !picking;
+    pickTypes.replaceChildren();
+    pickActions.replaceChildren();
+    if (picking) {
+      pickNote.textContent = t("house.pickNote");
+      pickView.setAttribute("aria-label", t(petLook(picking.kind, picking.look).nameKey));
+      drawPetPreview(pickView, picking.kind, picking.look);
+      for (const look of petLooks(picking.kind)) {
+        pickTypes.append(
+          makeButton(t(look.nameKey), picking.look === look.id ? "is-use" : "", () => {
+            picking = { kind: picking.kind, look: look.id };
+            household.setPetPreview(picking.kind, picking.look);
+            render();
+          }),
+        );
+      }
+      pickActions.append(
+        makeButton(t("house.keepPet"), "is-use", () => {
+          const result = household.add(picking.kind, picking.look);
+          if (result === "ok") {
+            blip?.("ding");
+            picking = null;
+            household.setPetPreview(null);
+            note.textContent = t("house.added").replace("{name}", household.members.at(-1)?.name ?? "");
+          } else if (result === "full") note.textContent = t("house.full");
+          else if (result === "max") note.textContent = t("house.maxKind");
+          render();
+        }, !household.canAdd(picking.kind)),
+        makeButton(t("house.pickBack"), "", () => {
+          picking = null;
+          household.setPetPreview(null);
+          render();
+        }),
       );
     }
     needsBox.checked = household.needsOn;
@@ -1312,21 +1419,36 @@ export function bindHousehold(household, { blip, onToast, isActive }) {
   };
 }
 
-/** A little dog, cat, or capybara made of soft shapes, with legs that trot. World position. */
-function buildPet(host, kind) {
+/** A fluffy puppy, kitten, or capybara made of soft shapes, with legs that trot. World position. */
+function buildPet(host, kind, lookId) {
   const { scene } = host;
+  const spec = petLook(kind, lookId);
   const root = new TransformNode(`city-pet-${kind}`, scene);
   root.parent = host.root;
   const body = new TransformNode(`city-pet-body-${kind}`, scene);
   body.parent = root;
   const k = host.makeKit(body);
-  const coat = kind === "dog" ? "#c98f5a" : kind === "cat" ? "#f2a65a" : "#9a6a48";
-  const light = kind === "dog" ? "#fff1dc" : kind === "cat" ? "#fff6ea" : "#b8865c";
-  const size = kind === "capybara" ? 1.25 : kind === "cat" ? 0.82 : 1;
-  const legH = (kind === "capybara" ? 0.16 : 0.24) * size;
+  const coat = spec?.body ?? (kind === "dog" ? "#d4a05c" : kind === "cat" ? "#b7c2cc" : "#9a6a48");
+  const light = spec?.belly ?? (kind === "dog" ? "#f6e4c8" : kind === "cat" ? "#f3f6f8" : "#b8865c");
+  const ear = spec?.ear ?? (kind === "dog" ? "#c48948" : kind === "cat" ? "#9aa6b2" : "#6e4630");
+  const accent = spec?.accent ?? light;
+  const size = kind === "capybara" ? 1.25 : kind === "cat" ? 0.82 : spec?.short ? 0.86 : spec?.id === "puppy" ? 0.9 : 1;
+  const legH = (kind === "capybara" ? 0.16 : kind === "cat" ? 0.2 : spec?.short ? 0.16 : 0.22) * size;
   const bodyY = legH + 0.14 * size;
-  k.ball(0.4 * size, 0, bodyY, 0, coat, { sx: kind === "capybara" ? 1.15 : 0.9, sy: 0.85, sz: 1.7 });
-  k.ball(0.3 * size, 0, bodyY - 0.03 * size, 0.12 * size, light, { sx: 0.8, sy: 0.7, sz: 1.4 });
+  k.ball(0.4 * size, 0, bodyY, 0, coat, { sx: kind === "capybara" ? 1.15 : spec?.short ? 1.16 : 1.02, sy: spec?.short ? 0.78 : 0.88, sz: kind === "capybara" ? 1.7 : spec?.short ? 1.22 : 1.42 });
+  k.ball(0.28 * size, 0, bodyY - 0.03 * size, 0.1 * size, light, { sx: 0.82, sy: 0.64, sz: 1.05 });
+  if (kind !== "capybara") {
+    k.ball(0.22 * size, -0.16 * size, bodyY + 0.02 * size, 0.02 * size, coat, { sy: 0.88, sz: 1.05, seg: 7 });
+    k.ball(0.22 * size, 0.16 * size, bodyY + 0.02 * size, 0.02 * size, coat, { sy: 0.88, sz: 1.05, seg: 7 });
+    k.ball(0.24 * size, 0, bodyY + 0.04 * size, -0.16 * size, coat, { seg: 7 });
+    k.ball(0.16 * size, 0, bodyY + 0.1 * size, 0.08 * size, coat, { sy: 0.7, seg: 7 });
+    k.ball(0.13 * size, 0, bodyY - 0.02 * size, 0.16 * size, coat, { sy: 0.75, seg: 6 });
+    if (spec?.look === "corgi") k.ball(0.2 * size, 0, bodyY - 0.02 * size, 0.16 * size, light, { sx: 0.7, sy: 0.62, sz: 0.7 });
+    if (spec?.tabby) {
+      k.ball(0.05 * size, -0.14 * size, bodyY + 0.08 * size, 0.02 * size, ear, { sx: 0.45, sy: 0.28, sz: 1.1, seg: 6 });
+      k.ball(0.05 * size, 0.14 * size, bodyY + 0.08 * size, 0.02 * size, ear, { sx: 0.45, sy: 0.28, sz: 1.1, seg: 6 });
+    }
+  }
   const head = new TransformNode(`city-pet-head-${kind}`, scene);
   head.parent = body;
   head.position.set(0, bodyY + 0.16 * size, 0.33 * size);
@@ -1337,23 +1459,43 @@ function buildPet(host, kind) {
     for (const side of [-1, 1]) hk.ball(0.07 * size, side * 0.12 * size, 0.15 * size, -0.08 * size, "#6e4630");
     hk.ball(0.12 * size, 0, 0.22 * size, -0.02 * size, "#ff9a2e", { glow: 0.1 });
   } else {
-    hk.ball(0.3 * size, 0, 0, 0, coat);
-    hk.ball(0.16 * size, 0, -0.04 * size, 0.15 * size, light, { sx: 1, sy: 0.8, sz: 1.1 });
-    hk.ball(0.06 * size, 0, 0.0, 0.24 * size, "#2a2228");
+    hk.ball((kind === "cat" ? 0.3 : 0.32) * size, 0, 0, 0, coat);
+    for (const side of [-1, 1]) hk.ball(0.15 * size, side * 0.12 * size, -0.02 * size, 0.02 * size, coat, { seg: 7 });
+    hk.ball(0.17 * size, 0, 0.12 * size, -0.02 * size, coat, { seg: 7 });
+    hk.ball(0.12 * size, -0.08 * size, 0.1 * size, 0.03 * size, coat, { seg: 6 });
+    hk.ball(0.12 * size, 0.08 * size, 0.1 * size, 0.03 * size, coat, { seg: 6 });
+    hk.ball(0.15 * size, 0, -0.04 * size, 0.14 * size, light, { sx: 0.96, sy: 0.72, sz: 1.14 });
+    hk.ball((kind === "cat" ? 0.04 : 0.05) * size, 0, -0.03 * size, 0.21 * size, "#1c1614", { seg: 7 });
     if (kind === "dog") {
-      for (const side of [-1, 1]) hk.box(0.07 * size, 0.2 * size, 0.12 * size, side * 0.15 * size, 0.02 * size, -0.02 * size, "#8a5a3b", { rz: side * 0.25 });
+      for (const side of [-1, 1]) {
+        if (spec?.earStyle === "flop") hk.ball(0.12 * size, side * 0.16 * size, -0.04 * size, -0.02 * size, ear, { sx: 0.55, sy: 1.32, sz: 0.46, seg: 7 });
+        else if (spec?.earStyle === "soft") hk.ball(0.1 * size, side * 0.1 * size, 0.14 * size, -0.02 * size, ear, { sx: 0.72, sy: 1.05, sz: 0.46, seg: 7 });
+        else if (spec?.earStyle === "point") hk.ball(0.09 * size, side * 0.1 * size, 0.14 * size, -0.02 * size, ear, { sx: 0.7, sy: 1.28, sz: 0.42, rz: side * -0.28, seg: 7 });
+        else {
+          hk.ball(0.14 * size, side * 0.17 * size, -0.02 * size, -0.02 * size, ear, { sx: 0.72, sy: 1.18, sz: 0.55, seg: 7 });
+          hk.ball(0.1 * size, side * 0.18 * size, -0.1 * size, 0.01 * size, coat, { sy: 0.92, seg: 6 });
+        }
+      }
     } else {
-      for (const side of [-1, 1]) hk.cyl(0, 0.12 * size, 0.14 * size, side * 0.09 * size, 0.16 * size, -0.02 * size, coat, { tess: 4, rz: side * -0.25 });
+      for (const side of [-1, 1]) hk.cyl(0, 0.09 * size, 0.1 * size, side * 0.08 * size, 0.15 * size, -0.02 * size, ear, { tess: 5, rz: side * -0.22 });
     }
   }
-  for (const side of [-1, 1]) hk.ball(0.05 * size, side * 0.075 * size, 0.06 * size, (kind === "capybara" ? 0.16 : 0.12) * size, "#1b1418");
+  for (const side of [-1, 1]) {
+    hk.ball(0.05 * size, side * 0.07 * size, 0.04 * size, (kind === "capybara" ? 0.16 : 0.12) * size, "#1a1412", { seg: 7 });
+    if (kind !== "capybara") hk.ball(0.015 * size, side * 0.078 * size, 0.05 * size, (kind === "cat" ? 0.136 : 0.138) * size, "#ffffff", { seg: 6 });
+  }
   const tail = new TransformNode(`city-pet-tail-${kind}`, scene);
   tail.parent = body;
   tail.position.set(0, bodyY + 0.06 * size, -0.32 * size);
   if (kind !== "capybara") {
     const tk = host.makeKit(tail);
-    const long = kind === "cat" ? 0.42 : 0.24;
-    tk.cyl(0.05 * size, 0.07 * size, long * size, 0, (long / 2) * size, -0.04 * size, kind === "cat" ? coat : light, { rx: -0.5 });
+    if (kind === "cat") tk.ball(0.08 * size, 0, 0.04 * size, -0.16 * size, coat, { sz: 2.1, sy: 0.72, seg: 7 });
+    else if (spec?.tail === "bush") tk.ball(0.18 * size, 0, 0.06 * size, -0.08 * size, accent, { sz: 1.3, sy: 0.72, seg: 7 });
+    else if (spec?.tail === "nub") tk.ball(0.07 * size, 0, 0.04 * size, -0.04 * size, accent, { seg: 7 });
+    else {
+      tk.ball(0.12 * size, 0, 0.06 * size, -0.04 * size, coat, { seg: 7 });
+      tk.ball(0.08 * size, 0.03 * size, 0.1 * size, 0.02 * size, light, { seg: 6 });
+    }
   }
   const legs = [];
   for (const [x, z] of [[-0.11, 0.2], [0.11, 0.2], [-0.11, -0.2], [0.11, -0.2]]) {
@@ -1361,8 +1503,13 @@ function buildPet(host, kind) {
     pivot.parent = body;
     pivot.position.set(x * size * (kind === "capybara" ? 1.3 : 1), legH, z * size);
     const lk = host.makeKit(pivot);
-    lk.cyl(0.08 * size, 0.08 * size, legH, 0, -legH / 2, 0, coat);
-    lk.ball(0.09 * size, 0, -legH + 0.02, 0.02, kind === "capybara" ? "#3a2a22" : light);
+    if (kind === "capybara") {
+      lk.cyl(0.08 * size, 0.08 * size, legH, 0, -legH / 2, 0, coat);
+      lk.ball(0.09 * size, 0, -legH + 0.02, 0.02, "#3a2a22");
+    } else {
+      lk.ball(0.11 * size, 0, -legH * 0.35, 0, coat, { sy: 1.15, seg: 7 });
+      lk.ball(0.09 * size, 0, -legH + 0.03 * size, 0.02 * size, light, { seg: 7 });
+    }
     legs.push(pivot);
   }
   const parts = root.getChildMeshes(false);
@@ -1498,6 +1645,8 @@ function loadSave() {
         }
         if (kind.group !== "pet") {
           clean.look = entry.look && typeof entry.look === "object" ? roleLook(entry.kind, entry.look) : makeLook(entry.kind, seeded(clean.seed));
+        } else if (entry.kind === "dog" || entry.kind === "cat") {
+          clean.petLook = cleanPetLook(entry.kind, entry.petLook);
         }
         if (!clean.name) clean.name = pickName(entry.kind, clean.look, []);
         return clean;

@@ -11,7 +11,7 @@ import {
   VertexData,
 } from "@babylonjs/core";
 import { buildFleetCar } from "./cityCars.js";
-import { createSign, mergeByMaterial } from "./cityProps.js";
+import { createSign, mergeByMaterial, shopAwning, shopDoor, shopPane } from "./cityProps.js";
 import { t } from "./i18n.js";
 
 /** Gas stations placed around the expanded 6x6 city grid (city meters). */
@@ -32,11 +32,11 @@ export const PLAZAS = [
     cx: -37.5,
     cz: 187.5,
     stores: [
-      { key: "city.shopBakery", wall: "#fde6c4", trim: "#c26d3a", awning: "#e07a5f", h: 5.4, ink: "#ffffff" },
-      { key: "city.shopCoffee", wall: "#d7c3ae", trim: "#5c3d2e", awning: "#6f4e37", h: 5.9, ink: "#fff6ea" },
-      { key: "city.shopBooks", wall: "#cfe0e8", trim: "#2d5a7b", awning: "#3b6e8c", h: 6.2, ink: "#ffffff" },
-      { key: "city.shopFlowers", wall: "#d8f3dc", trim: "#40916c", awning: "#52b788", h: 5.5, ink: "#ffffff" },
-      { key: "city.shopIceCream", wall: "#ffd6e7", trim: "#e05780", awning: "#ff85a1", h: 5.8, ink: "#ffffff" },
+      { key: "city.shopBakery", wall: "#fde6c4", trim: "#c26d3a", awning: "#e07a5f", h: 5.4, ink: "#ffffff", facade: "brick", brick: "#d08962", mortar: "#f0e2d2", room: "#5a3424" },
+      { key: "city.shopCoffee", wall: "#d7c3ae", trim: "#5c3d2e", awning: "#6f4e37", h: 5.9, ink: "#fff6ea", facade: "brick", brick: "#8d5a42", mortar: "#d9c8b6", room: "#3d281c" },
+      { key: "city.shopBooks", wall: "#cfe0e8", trim: "#2d5a7b", awning: "#3b6e8c", h: 6.2, ink: "#ffffff", facade: "plaster", room: "#243848" },
+      { key: "city.shopFlowers", wall: "#d8f3dc", trim: "#40916c", awning: "#52b788", h: 5.5, ink: "#ffffff", facade: "plaster", room: "#2a4a34" },
+      { key: "city.shopIceCream", wall: "#ffd6e7", trim: "#e05780", awning: "#ff85a1", h: 5.8, ink: "#ffffff", facade: "wood", room: "#5a3040" },
     ],
   },
   {
@@ -44,11 +44,11 @@ export const PLAZAS = [
     cx: -112.5,
     cz: 112.5,
     stores: [
-      { key: "city.shopCafe", wall: "#fff1d0", trim: "#b07d62", awning: "#c99778", h: 5.6, ink: "#ffffff" },
-      { key: "city.shopDonuts", wall: "#ffc8dd", trim: "#d63384", awning: "#ff70a6", h: 6.1, ink: "#ffffff" },
-      { key: "city.shopBoba", wall: "#e2d4f0", trim: "#7b2cbf", awning: "#9d4edd", h: 5.4, ink: "#ffffff" },
-      { key: "city.shopCandy", wall: "#caf0f8", trim: "#0096c7", awning: "#ff4d6d", h: 5.9, ink: "#ffffff" },
-      { key: "city.shopGifts", wall: "#fef3c7", trim: "#d97706", awning: "#f59e0b", h: 5.3, ink: "#ffffff" },
+      { key: "city.shopCafe", wall: "#fff1d0", trim: "#b07d62", awning: "#c99778", h: 5.6, ink: "#ffffff", facade: "brick", brick: "#c4a07a", mortar: "#efe4d2", room: "#4a3424" },
+      { key: "city.shopDonuts", wall: "#ffc8dd", trim: "#d63384", awning: "#ff70a6", h: 6.1, ink: "#ffffff", facade: "plaster", room: "#5a2840" },
+      { key: "city.shopBoba", wall: "#e2d4f0", trim: "#7b2cbf", awning: "#9d4edd", h: 5.4, ink: "#ffffff", facade: "plaster", room: "#3a2850" },
+      { key: "city.shopCandy", wall: "#caf0f8", trim: "#0096c7", awning: "#ff4d6d", h: 5.9, ink: "#ffffff", facade: "wood", room: "#244858" },
+      { key: "city.shopGifts", wall: "#fef3c7", trim: "#d97706", awning: "#f59e0b", h: 5.3, ink: "#ffffff", facade: "brick", brick: "#d4a24a", mortar: "#f3e6c4", room: "#4a3818" },
     ],
   },
   {
@@ -56,11 +56,11 @@ export const PLAZAS = [
     cx: -187.5,
     cz: 37.5,
     stores: [
-      { key: "city.shopFashion", wall: "#f8edeb", trim: "#3d405b", awning: "#2b2d42", h: 6.2, ink: "#ffffff" },
-      { key: "city.shopMusic", wall: "#dbeafe", trim: "#1d4ed8", awning: "#2563eb", h: 5.6, ink: "#ffffff" },
-      { key: "city.shopSalon", wall: "#fce7f3", trim: "#be185d", awning: "#ec4899", h: 5.9, ink: "#ffffff" },
-      { key: "city.shopJuice", wall: "#dcfce7", trim: "#15803d", awning: "#84cc16", h: 5.2, ink: "#ffffff" },
-      { key: "city.shopArcade", wall: "#ede9fe", trim: "#6d28d9", awning: "#f43f5e", h: 6.3, ink: "#ffffff" },
+      { key: "city.shopFashion", wall: "#f8edeb", trim: "#3d405b", awning: "#2b2d42", h: 6.2, ink: "#ffffff", facade: "plaster", room: "#2a2c38" },
+      { key: "city.shopMusic", wall: "#dbeafe", trim: "#1d4ed8", awning: "#2563eb", h: 5.6, ink: "#ffffff", facade: "brick", brick: "#6a8cb8", mortar: "#d5e2f0", room: "#1c3048" },
+      { key: "city.shopSalon", wall: "#fce7f3", trim: "#be185d", awning: "#ec4899", h: 5.9, ink: "#ffffff", facade: "plaster", room: "#4a2840" },
+      { key: "city.shopJuice", wall: "#dcfce7", trim: "#15803d", awning: "#84cc16", h: 5.2, ink: "#ffffff", facade: "wood", room: "#244830" },
+      { key: "city.shopArcade", wall: "#ede9fe", trim: "#6d28d9", awning: "#f43f5e", h: 6.3, ink: "#ffffff", facade: "plaster", room: "#241838" },
     ],
   },
   {
@@ -68,11 +68,11 @@ export const PLAZAS = [
     cx: 187.5,
     cz: -37.5,
     stores: [
-      { key: "city.shopBurgers", wall: "#fee2e2", trim: "#b91c1c", awning: "#dc2626", h: 5.7, ink: "#ffffff" },
-      { key: "city.shopSneakers", wall: "#e5e7eb", trim: "#1f2937", awning: "#111827", h: 6.2, ink: "#ffffff" },
-      { key: "city.shopComics", wall: "#fef9c3", trim: "#ca8a04", awning: "#ef4444", h: 5.5, ink: "#ffffff" },
-      { key: "city.shopTacos", wall: "#ffedd5", trim: "#c2410c", awning: "#16a34a", h: 5.4, ink: "#ffffff" },
-      { key: "city.shopGelato", wall: "#e0f2fe", trim: "#0284c7", awning: "#38bdf8", h: 5.9, ink: "#ffffff" },
+      { key: "city.shopBurgers", wall: "#fee2e2", trim: "#b91c1c", awning: "#dc2626", h: 5.7, ink: "#ffffff", facade: "brick", brick: "#c45a52", mortar: "#f0d8d4", room: "#4a2020" },
+      { key: "city.shopSneakers", wall: "#e5e7eb", trim: "#1f2937", awning: "#111827", h: 6.2, ink: "#ffffff", facade: "plaster", room: "#1c222c" },
+      { key: "city.shopComics", wall: "#fef9c3", trim: "#ca8a04", awning: "#ef4444", h: 5.5, ink: "#ffffff", facade: "wood", room: "#4a3c18" },
+      { key: "city.shopTacos", wall: "#ffedd5", trim: "#c2410c", awning: "#16a34a", h: 5.4, ink: "#ffffff", facade: "brick", brick: "#d4844a", mortar: "#f3e2cc", room: "#4a2c18" },
+      { key: "city.shopGelato", wall: "#e0f2fe", trim: "#0284c7", awning: "#38bdf8", h: 5.9, ink: "#ffffff", facade: "plaster", room: "#1c3c50" },
     ],
   },
   {
@@ -80,14 +80,20 @@ export const PLAZAS = [
     cx: 37.5,
     cz: -187.5,
     stores: [
-      { key: "city.shopSushi", wall: "#f1f5f9", trim: "#991b1b", awning: "#b91c1c", h: 5.8, ink: "#ffffff" },
-      { key: "city.shopTech", wall: "#e2e8f0", trim: "#0f172a", awning: "#0ea5e9", h: 6.3, ink: "#ffffff" },
-      { key: "city.shopPharmacy", wall: "#ecfdf5", trim: "#047857", awning: "#10b981", h: 5.5, ink: "#ffffff" },
-      { key: "city.shopSports", wall: "#eff6ff", trim: "#1e40af", awning: "#f97316", h: 6.0, ink: "#ffffff" },
-      { key: "city.shopBagels", wall: "#fef3c7", trim: "#92400e", awning: "#d97706", h: 5.3, ink: "#ffffff" },
+      { key: "city.shopSushi", wall: "#f1f5f9", trim: "#991b1b", awning: "#b91c1c", h: 5.8, ink: "#ffffff", facade: "wood", room: "#3a2020" },
+      { key: "city.shopTech", wall: "#e2e8f0", trim: "#0f172a", awning: "#0ea5e9", h: 6.3, ink: "#ffffff", facade: "plaster", room: "#141c28" },
+      { key: "city.shopPharmacy", wall: "#ecfdf5", trim: "#047857", awning: "#10b981", h: 5.5, ink: "#ffffff", facade: "plaster", room: "#1c3c30" },
+      { key: "city.shopSports", wall: "#eff6ff", trim: "#1e40af", awning: "#f97316", h: 6.0, ink: "#ffffff", facade: "brick", brick: "#6a82b0", mortar: "#dce4f0", room: "#1c2c48" },
+      { key: "city.shopBagels", wall: "#fef3c7", trim: "#92400e", awning: "#d97706", h: 5.3, ink: "#ffffff", facade: "brick", brick: "#c4924a", mortar: "#f0e2c4", room: "#4a3018" },
     ],
   },
 ];
+
+/**
+ * Two-level parking garage on the empty block south of the penthouse. Cars drive in on the
+ * ground floor; the upper deck is a look-only parking level, since the city car stays flat.
+ */
+export const PARKING_GARAGE = { id: "parking-garage", cx: 37.5, cz: -112.5 };
 
 /** Walkable and driveable grassy hill parks inside the city. Height fades to 0 before the sidewalk. */
 export const HILL_PARKS = [
@@ -142,6 +148,22 @@ const HILL_HALF = 26.5;
 const PARKED_PAINTS = ["#c9ccd1", "#26406e", "#f2f2f0", "#8a1f24", "#3b5d48", "#7ec8ff", "#e6c229", "#c45a2a", "#5d6670"];
 const PARKED_TYPES = ["sedan", "suv", "hatch"];
 
+/**
+ * One north-rim street that climbs and comes back down, between the crossings at x = 75 and x = 150.
+ * Other streets, homes, the parking garage, pizza shop, and store doors stay flat.
+ */
+export const HILL_ROAD = {
+  id: "hill-road",
+  x0: 82,
+  x1: 143,
+  cz: 225,
+  z0: 212.5,
+  z1: 238,
+  halfRoad: 7,
+  fade: 5.5,
+  peak: 6.2,
+};
+
 const smooth = (u) => {
   const c = Math.max(0, Math.min(1, u));
   return c * c * (3 - 2 * c);
@@ -165,16 +187,38 @@ function matteAsphalt(scene, hex) {
   return mat;
 }
 
+/** Brick, plaster, or painted wood for one plaza shop, still tinted in that shop's colors. */
+function plazaFacade(mats, store) {
+  if (store.facade === "brick") return mats.brick(`plaza-${store.key}`, store.brick ?? store.trim, store.mortar ?? "#e8dfd4");
+  if (store.facade === "wood") return mats.wood(`plaza-${store.key}`, store.wall);
+  return mats.stone(`plaza-${store.key}`, store.wall, { grain: 0.06, blotch: 0.05, speck: 0.04, streaks: 0.03, seed: store.key.length * 17 });
+}
+
 /** Local (x, z) inside a block facing the center of town (`fz`) -> city meters. */
 function toCity(cx, cz, fz, lx, lz) {
   return { x: cx - fz * lx, z: cz - fz * lz };
 }
 
+/** Height of the single hill road, including a short fade onto its sidewalks. */
+function hillRoadHeight(x, z) {
+  const { x0, x1, cz, halfRoad, fade, peak } = HILL_ROAD;
+  if (x <= x0 || x >= x1) return 0;
+  const across = Math.abs(z - cz);
+  const reach = halfRoad + fade;
+  if (across >= reach) return 0;
+  const along = (x - x0) / (x1 - x0);
+  const hump = Math.sin(Math.PI * along) ** 2;
+  const side = across <= halfRoad ? 1 : smooth(1 - (across - halfRoad) / fade);
+  return peak * hump * side;
+}
+
 /**
  * Elevation above the flat city ground (in meters) at city coordinates `(x, z)`.
- * Always 0 outside `HILL_PARKS` and along every sidewalk and street.
+ * 0 on every street except the one hill road, and 0 outside `HILL_PARKS`.
  */
 export function hillHeight(x, z) {
+  const road = hillRoadHeight(x, z);
+  if (road > 0) return road;
   for (const park of HILL_PARKS) {
     const dx = x - park.cx;
     const dz = z - park.cz;
@@ -194,16 +238,17 @@ export function hillHeight(x, z) {
   return 0;
 }
 
-/** True if `(cx, cz)` is claimed by a gas station, shopping plaza, or hill park. */
+/** True if `(cx, cz)` is claimed by a gas station, shopping plaza, hill park, or the parking garage. */
 export function specialBlockAt(cx, cz) {
   return (
     GAS_STATIONS.some((b) => b.cx === cx && b.cz === cz) ||
     PLAZAS.some((b) => b.cx === cx && b.cz === cz) ||
-    HILL_PARKS.some((b) => b.cx === cx && b.cz === cz)
+    HILL_PARKS.some((b) => b.cx === cx && b.cz === cz) ||
+    (PARKING_GARAGE.cx === cx && PARKING_GARAGE.cz === cz)
   );
 }
 
-/** Map badges and teleport doors for every gas station, plaza, and hill park. */
+/** Map badges and teleport doors for every gas station, plaza, hill park, and the parking garage. */
 export function expansionPlaces() {
   const list = [];
   for (const g of GAS_STATIONS) {
@@ -241,6 +286,32 @@ export function expansionPlaces() {
       x: h.cx,
       z: h.cz,
       door: { x: h.cx, z: h.cz - 21, heading: 0 },
+    });
+  }
+  {
+    const road = HILL_ROAD;
+    list.push({
+      id: road.id,
+      nameKey: "cityMap.hillRoad",
+      icon: "⛰️",
+      color: "#d7e8b8",
+      x: (road.x0 + road.x1) / 2,
+      z: road.cz,
+      door: { x: road.x0, z: road.cz, heading: Math.PI / 2 },
+    });
+  }
+  {
+    const g = PARKING_GARAGE;
+    const fz = g.cz > 0 ? -1 : 1;
+    const door = toCity(g.cx, g.cz, fz, 0, -24);
+    list.push({
+      id: g.id,
+      nameKey: "cityMap.parking",
+      icon: "🅿️",
+      color: "#c9d8f0",
+      x: g.cx,
+      z: g.cz,
+      door: { x: door.x, z: door.z, heading: fz > 0 ? Math.PI : 0 },
     });
   }
   return list;
@@ -285,21 +356,32 @@ export function buildGasStation(station, ctx, holder) {
   const mh = 4.9;
   const mx = -9;
   const mz = 19;
-  k.box(mw, mh, md, mx, mh / 2, mz, "#f6f3ee");
+  const martFront = mz - md / 2;
+  k.texBox(mw, mh, md, mx, mh / 2, mz, mats.stone(`mart-${station.id}`, "#f3efe8", { grain: 0.05, blotch: 0.04, speck: 0.04, streaks: 0.02, seed: 41 }), 2.6, { hex: "#f6f3ee" });
   k.box(mw + 0.6, 0.95, md + 0.6, mx, mh + 0.15, mz, primary, { glow: 0.12 });
   k.box(mw + 0.75, 0.24, md + 0.75, mx, mh - 0.35, mz, accent, { glow: 0.25 });
   k.box(mw + 0.8, 0.2, md + 0.8, mx, mh + 0.7, mz, "#363c48");
+  k.box(mw + 0.2, 0.18, 0.42, mx, mh + 0.08, martFront - 0.08, "#d5d0c8");
   // Front sidewalk, windows, glass double door, awning.
-  k.box(mw + 3, 0.12, 2.8, mx, 0.12, mz - md / 2 - 1.4, "#dcd6cc");
+  k.box(mw + 3, 0.12, 2.8, mx, 0.12, martFront - 1.4, "#dcd6cc");
+  k.box(7.2, 0.52, 0.16, mx - 7.5, 0.3, martFront - 0.04, "#8b939c");
+  k.box(7.2, 0.52, 0.16, mx + 7.5, 0.3, martFront - 0.04, "#8b939c");
   for (const wx of [mx - 7.5, mx + 7.5]) {
-    k.box(7.2, 2.4, 0.1, wx, 1.75, mz - md / 2 - 0.04, "#bfe6ff", { glow: 0.32 });
-    k.box(7.4, 0.14, 0.18, wx, 0.55, mz - md / 2 - 0.04, "#2d3440");
-    k.box(7.4, 0.14, 0.18, wx, 2.95, mz - md / 2 - 0.04, "#2d3440");
+    shopPane(k, wx, 1.75, martFront - 0.08, 7.0, 2.28, {
+      frame: "#2d3440",
+      glass: "#c5e6f6",
+      room: "#2a333c",
+      glow: low ? 0.06 : 0.16,
+      goods: low ? null : [
+        { x: -2.1, y: -0.35, w: 0.7, h: 0.85, hex: "#f4efe4" },
+        { x: -0.6, y: -0.45, w: 0.85, h: 0.55, hex: accent },
+        { x: 1.1, y: -0.3, w: 0.6, h: 0.9, hex: primary },
+        { x: 2.3, y: -0.5, w: 0.7, h: 0.45, hex: "#ffe08a" },
+      ],
+    });
   }
-  k.box(2.6, 2.55, 0.12, mx, 1.32, mz - md / 2 - 0.05, "#2d3440");
-  k.box(2.25, 2.35, 0.14, mx, 1.28, mz - md / 2 - 0.06, "#d9f2ff", { glow: 0.25 });
-  k.box(0.08, 2.35, 0.16, mx, 1.28, mz - md / 2 - 0.07, "#2d3440");
-  k.box(mw - 1, 0.16, 1.8, mx, 3.35, mz - md / 2 - 0.9, primary, { rx: -0.22 });
+  shopDoor(k, mx, martFront - 0.08, { frame: "#2d3440", glass: "#d9f2ff", w: 2.2, h: 2.38, glow: low ? 0.05 : 0.16 });
+  shopAwning(k, mx, martFront, mw - 1.4, primary, { y: 3.32, depth: 1.7, stripes: 8 });
   // Ice chest & vending machines outside the mart.
   k.box(2.2, 1.25, 0.9, mx - 10.6, 0.72, mz - md / 2 - 0.55, "#e8f4fc");
   k.box(2.25, 0.22, 0.92, mx - 10.6, 1.38, mz - md / 2 - 0.55, "#2563eb");
@@ -514,35 +596,33 @@ export function buildPlaza(plaza, ctx, holder) {
   stores.forEach((store, i) => {
     const sx = startX + i * sw;
     const sh = store.h;
-    k.box(sw, sh, sd, sx, sh / 2, midZ, store.wall);
-    // Crisp cornice + roofline cap + side pilasters separating adjacent stores.
+    const mat = plazaFacade(mats, store);
+    const tile = store.facade === "brick" ? 1.55 : store.facade === "wood" ? 1.7 : 2.3;
+    k.texBox(sw, sh, sd, sx, sh / 2, midZ, mat, tile, { hex: store.wall });
+    // Cornice, parapet drip, and pilasters so neighboring shops read as separate buildings.
     k.box(sw + 0.08, 0.34, sd + 0.3, sx, sh + 0.17, midZ, store.trim);
+    k.box(sw + 0.16, 0.14, 0.48, sx, sh + 0.38, frontZ - 0.02, "#d8d2c8");
     k.box(sw + 0.1, 0.22, 0.42, sx, sh - 0.55, frontZ - 0.1, store.trim);
     for (const side of [-1, 1]) {
-      k.box(0.32, sh + 0.1, 0.32, sx + side * (sw / 2 - 0.08), sh / 2, frontZ - 0.06, store.trim);
+      k.box(0.32, sh + 0.1, 0.36, sx + side * (sw / 2 - 0.08), sh / 2, frontZ - 0.04, store.trim);
     }
-    // Lower kickplate.
-    k.box(sw - 0.2, 0.55, 0.14, sx, 0.38, frontZ - 0.05, store.trim);
-    // Large glowing display window (left side of storefront) with colorful display silhouette.
+    // Bulkhead, display window, glass door, and a sidewalk threshold.
     const winX = sx - 1.35;
-    k.box(6.1, 2.25, 0.1, winX, 1.78, frontZ - 0.04, "#fff4d9", { glow: 0.26 });
-    k.box(6.3, 0.12, 0.18, winX, 0.66, frontZ - 0.05, "#2b3138");
-    k.box(6.3, 0.12, 0.18, winX, 2.9, frontZ - 0.05, "#2b3138");
-    for (const mx of [winX - 3.1, winX, winX + 3.1]) k.box(0.12, 2.3, 0.18, mx, 1.78, frontZ - 0.05, "#2b3138");
-    k.box(1.1, 0.85, 0.08, winX - 1.6, 1.15, frontZ - 0.01, store.awning, { glow: 0.15 });
-    k.box(1.4, 0.65, 0.08, winX + 1.4, 1.05, frontZ - 0.01, store.trim, { glow: 0.12 });
-    // Framed glass entrance door (right side of storefront).
-    const doorX = sx + 3.25;
-    k.box(1.9, 2.45, 0.12, doorX, 1.32, frontZ - 0.05, "#2b3138");
-    k.box(1.62, 2.22, 0.14, doorX, 1.28, frontZ - 0.06, "#cdeeff", { glow: 0.22 });
-    k.box(0.08, 0.42, 0.08, doorX - 0.55, 1.25, frontZ - 0.14, "#e2e8f0");
-    // Sloped striped awning above window & door.
-    const stripes = 6;
-    const stripeW = (sw - 0.5) / stripes;
-    for (let s = 0; s < stripes; s += 1) {
-      const ax = sx - (sw - 0.5) / 2 + (s + 0.5) * stripeW;
-      k.box(stripeW + 0.02, 0.1, 1.65, ax, 3.18, frontZ - 0.82, s % 2 ? "#ffffff" : store.awning, { rx: -0.35 });
-    }
+    k.box(6.05, 0.58, 0.16, winX, 0.34, frontZ - 0.04, store.trim);
+    k.box(6.05, 0.08, 0.2, winX, 0.66, frontZ - 0.06, "#cfc6b8");
+    shopPane(k, winX, 1.78, frontZ - 0.1, 5.85, 2.18, {
+      frame: "#2b3138",
+      glass: "#cfe8f5",
+      room: store.room ?? "#3a2a24",
+      glow: low ? 0.05 : 0.14,
+      goods: low ? null : [
+        { x: -1.7, y: -0.38, w: 0.85, h: 0.72, hex: store.awning },
+        { x: -0.15, y: -0.48, w: 1.05, h: 0.48, hex: store.trim },
+        { x: 1.45, y: -0.28, w: 0.55, h: 0.88, hex: "#f4efe4" },
+      ],
+    });
+    shopDoor(k, sx + 3.25, frontZ - 0.1, { frame: "#2b3138", glass: "#cdeeff", w: 1.7, h: 2.38, glow: low ? 0.05 : 0.14 });
+    shopAwning(k, sx, frontZ, sw - 0.5, store.awning, { y: 3.18 });
     // Storefront sign above the awning.
     const sign = createSign(scene, root, t(store.key), 7.8, 1.12, store.trim, store.ink, 0.65);
     const sp = toCity(cx, cz, fz, sx, frontZ - 0.18);
@@ -564,15 +644,247 @@ export function buildPlaza(plaza, ctx, holder) {
   node.dispose();
 }
 
-function parkCar(scene, root, ox, oy, oz, cx, cz, fz, yaw, lx, lz, localRot, name, seed, putCarOnly) {
+function parkCar(scene, root, ox, oy, oz, cx, cz, fz, yaw, lx, lz, localRot, name, seed, putCarOnly, y = 0.08) {
   const paint = PARKED_PAINTS[seed % PARKED_PAINTS.length];
   const type = PARKED_TYPES[seed % PARKED_TYPES.length];
   const model = buildFleetCar(scene, name, { paint, type });
   model.root.parent = root;
   const p = toCity(cx, cz, fz, lx, lz);
-  model.root.position.set(ox + p.x, oy + 0.08, oz + p.z);
+  model.root.position.set(ox + p.x, oy + y, oz + p.z);
   model.root.rotation.y = yaw + localRot;
-  putCarOnly(lx, lz, 1.5);
+  putCarOnly?.(lx, lz, 1.5);
+}
+
+/**
+ * A two-level parking garage. The ground floor is open through a wide street entrance so you
+ * can drive in and park; the upper deck sits above with its own stalls and parked cars.
+ * The deck and roof stay visual only, so walking, driving, the camera, and map teleport all
+ * stay on the ground floor.
+ */
+export function buildParkingGarage(garage, ctx, holder) {
+  const { scene, root, ox, oy, oz, mats, createKit, solid, carOnly, low } = ctx;
+  const { cx, cz } = garage;
+  const fz = cz > 0 ? -1 : 1;
+  const yaw = fz < 0 ? 0 : Math.PI;
+  const node = new TransformNode(`city-${garage.id}`, scene);
+  node.parent = root;
+  node.position.set(ox + cx, oy, oz + cz);
+  node.rotation.y = yaw;
+  const k = createKit(scene, node, mats);
+  const putSolid = (w, h, d, lx, ly, lz, opts) => {
+    const p = toCity(cx, cz, fz, lx, lz);
+    solid(w, h, d, p.x, ly, p.z, opts);
+  };
+  const putCarOnly = (lx, lz, half) => {
+    const p = toCity(cx, cz, fz, lx, lz);
+    carOnly(p.x, p.z, half);
+  };
+  const addSign = (text, w, h, bg, ink, lx, ly, lz, extraYaw = 0, glow = 0.65) => {
+    const s = createSign(scene, root, text, w, h, bg, ink, glow);
+    const p = toCity(cx, cz, fz, lx, lz);
+    s.place(ox + p.x, oy + ly, oz + p.z, yaw + extraYaw);
+  };
+
+  const wall = "#c5ced8";
+  const trim = "#3d4a5c";
+  const accent = "#2f6fed";
+  const asphalt = matteAsphalt(scene, "#4a505c");
+  const deckPaint = "#5a6270";
+  const line = "#f4f1e6";
+  const stall = "#f5d24a";
+
+  const halfW = 21;
+  const front = -17.4;
+  const back = 16.2;
+  const thick = 0.55;
+  const doorW = 14.2;
+  const doorH = 4.85;
+  const deckY = 6.15;
+  const deckT = 0.38;
+  const upperH = 3.15;
+  const roofY = deckY + deckT + upperH;
+  const midZ = (front + back) / 2;
+  const depth = back - front;
+  const innerW = halfW * 2 - thick * 2;
+  const pier = (halfW * 2 - doorW) / 2;
+
+  // Lot paving, driveway, and sidewalk edges.
+  k.box(56, 0.03, 54, 0, 0.086, -1, "#525866", { material: asphalt });
+  k.box(doorW + 4, 0.035, 12.4, 0, 0.09, front - 6.4, "#4a505c", { material: asphalt });
+  k.box(56, 0.14, 3.4, 0, 0.13, -27.2, "#ddd6ca");
+  k.box(3.2, 0.14, 50, -27.2, 0.13, -1, "#ddd6ca");
+  k.box(3.2, 0.14, 50, 27.2, 0.13, -1, "#ddd6ca");
+  k.box(50, 0.14, 3.2, 0, 0.13, 26.6, "#6aaf62");
+
+  // Ground-floor shell. The doorway header is only a look: a collider there would stop cars.
+  const wallBox = (w, h, d, x, y, z, hex = wall) => {
+    k.box(w, h, d, x, y, z, hex);
+    putSolid(w, h, d, x, y, z);
+  };
+  wallBox(thick, deckY, depth, -halfW + thick / 2, deckY / 2, midZ);
+  wallBox(thick, deckY, depth, halfW - thick / 2, deckY / 2, midZ);
+  wallBox(innerW, deckY, thick, 0, deckY / 2, back - thick / 2);
+  for (const side of [-1, 1]) {
+    wallBox(pier, deckY, thick, side * (doorW / 2 + pier / 2), deckY / 2, front + thick / 2);
+  }
+  k.box(doorW, deckY - doorH, thick, 0, (deckY + doorH) / 2, front + thick / 2, wall);
+  k.box(doorW + 0.5, 0.22, 0.18, 0, doorH + 0.12, front - 0.04, trim);
+  for (const side of [-1, 1]) k.box(0.22, doorH, 0.18, side * (doorW / 2 + 0.08), doorH / 2, front - 0.04, trim);
+  k.box(halfW * 2 + 0.4, 0.28, 0.7, 0, deckY + 0.02, front - 0.1, accent, { glow: 0.18 });
+
+  // Interior floor, ceiling lights, and marked stalls.
+  k.box(innerW, 0.04, depth - thick * 2, 0, 0.09, midZ, "#4e5562", { material: asphalt });
+  for (const lx of [-12, -4, 4, 12]) {
+    for (const lz of [-10, -2, 6, 13]) {
+      k.box(1.5, 0.08, 0.45, lx, deckY - 0.12, lz, "#fff4c8", { glow: 0.55 });
+    }
+  }
+
+  const stallW = 2.75;
+  const stallD = 5.4;
+  const stallZs = [];
+  for (let z = front + 4.4; z <= back - 4.2; z += stallW) stallZs.push(z);
+  const paintStall = (sx, sz, y, alongX) => {
+    if (alongX) {
+      k.box(stallD, 0.014, 0.1, sx, y, sz - stallW / 2, line);
+      k.box(stallD, 0.014, 0.1, sx, y, sz + stallW / 2, line);
+      k.box(0.1, 0.014, stallW, sx + (sx < 0 ? stallD / 2 : -stallD / 2), y, sz, stall);
+    }
+  };
+  for (const sz of stallZs) {
+    paintStall(-halfW + thick + stallD / 2, sz, 0.108, true);
+    paintStall(halfW - thick - stallD / 2, sz, 0.108, true);
+  }
+  k.box(0.16, 0.014, depth - 8, 0, 0.11, midZ, stall);
+  for (let z = front + 3; z < back - 2; z += 3.4) k.box(1.8, 0.014, 0.18, 0, 0.112, z, line);
+
+  // Columns hold up the deck. Keep them off the center aisle so cars can turn and park.
+  const columns = [];
+  for (const lx of [-11.2, 11.2]) {
+    for (const lz of [-11.6, -4.2, 3.2, 10.6]) columns.push([lx, lz]);
+  }
+  for (const [lx, lz] of columns) {
+    k.box(0.7, deckY, 0.7, lx, deckY / 2, lz, trim);
+    putSolid(0.7, deckY, 0.7, lx, deckY / 2, lz);
+    k.box(0.7, upperH, 0.7, lx, deckY + deckT + upperH / 2, lz, trim);
+  }
+
+  // Upper parking deck, visible from the street, with railings and more stalls.
+  k.box(halfW * 2 + 0.5, deckT, depth + 0.5, 0, deckY + deckT / 2, midZ, deckPaint);
+  const railY = deckY + deckT + 0.55;
+  k.box(halfW * 2 + 0.4, 1.05, 0.16, 0, railY, front - 0.12, wall);
+  k.box(halfW * 2 + 0.4, 1.05, 0.16, 0, railY, back + 0.12, wall);
+  k.box(0.16, 1.05, depth + 0.3, -halfW - 0.12, railY, midZ, wall);
+  k.box(0.16, 1.05, depth + 0.3, halfW + 0.12, railY, midZ, wall);
+  k.box(halfW * 2 + 0.55, 0.12, 0.22, 0, deckY + deckT + 1.12, front - 0.12, accent);
+  k.box(halfW * 2 + 0.55, 0.12, 0.22, 0, deckY + deckT + 1.12, back + 0.12, accent);
+  for (const sz of stallZs) {
+    paintStall(-halfW + thick + stallD / 2, sz, deckY + deckT + 0.02, true);
+    paintStall(halfW - thick - stallD / 2, sz, deckY + deckT + 0.02, true);
+  }
+
+  // Roof slab and parapet so the garage reads as a building from the street.
+  k.box(halfW * 2 + 0.7, 0.32, depth + 0.7, 0, roofY + 0.16, midZ, "#8b95a3");
+  k.box(halfW * 2 + 0.9, 0.55, 0.22, 0, roofY + 0.55, front - 0.18, wall);
+  k.box(halfW * 2 + 0.9, 0.55, 0.22, 0, roofY + 0.55, back + 0.18, wall);
+  k.box(0.22, 0.55, depth + 0.7, -halfW - 0.22, roofY + 0.55, midZ, wall);
+  k.box(0.22, 0.55, depth + 0.7, halfW + 0.22, roofY + 0.55, midZ, wall);
+
+  // Street sign, glowing P, and a small pay booth beside the driveway.
+  addSign(t("city.parkingSign"), 8.4, 1.35, accent, "#ffffff", 0, deckY - 0.35, front - 0.55);
+  k.box(1.5, 1.5, 0.22, -doorW / 2 - 2.4, deckY - 1.15, front - 0.28, accent, { glow: 0.45 });
+  k.box(1.05, 1.05, 0.08, -doorW / 2 - 2.4, deckY - 1.15, front - 0.42, "#ffffff", { glow: 0.35 });
+  k.box(2.4, 2.6, 2.2, -18.4, 1.3, front - 5.6, "#eef3f8");
+  k.box(2.6, 0.22, 2.4, -18.4, 2.7, front - 5.6, accent);
+  k.box(1.3, 1.1, 0.08, -18.4, 1.55, front - 6.72, "#b9dcff", { glow: 0.25 });
+  putSolid(2.4, 2.6, 2.2, -18.4, 1.3, front - 5.6);
+  k.cyl(0.12, 0.16, 4.4, 18.6, 2.2, front - 6.2, trim, { tess: 6 });
+  k.ball(0.4, 18.6, 4.5, front - 6.2, "#fff3c4", { glow: 0.75 });
+  putCarOnly(18.6, front - 6.2, 0.45);
+
+  // A few cars already parked; empty stalls stay open for the player.
+  const groundCars = low
+    ? [[-16.6, stallZs[1], -Math.PI / 2], [16.6, stallZs[stallZs.length - 2], Math.PI / 2]]
+    : [
+        [-16.6, stallZs[0], -Math.PI / 2],
+        [-16.6, stallZs[2], -Math.PI / 2],
+        [16.6, stallZs[1], Math.PI / 2],
+        [16.6, stallZs[stallZs.length - 1], Math.PI / 2],
+      ];
+  groundCars.forEach(([lx, lz, rot], idx) => {
+    parkCar(scene, root, ox, oy, oz, cx, cz, fz, yaw, lx, lz, rot, `${garage.id}-g${idx}`, idx * 2 + 3, putCarOnly);
+  });
+  const deckCars = low
+    ? [[-16.6, stallZs[3] ?? stallZs[0], -Math.PI / 2], [16.6, stallZs[0], Math.PI / 2]]
+    : stallZs.filter((_, i) => i % 2 === 0).flatMap((sz, idx) => [
+        [-16.6, sz, -Math.PI / 2, idx],
+        [16.6, sz, Math.PI / 2, idx + 4],
+      ]);
+  deckCars.forEach((spot, idx) => {
+    const [lx, lz, rot, seed] = spot.length === 4 ? spot : [...spot, idx + 2];
+    parkCar(scene, root, ox, oy, oz, cx, cz, fz, yaw, lx, lz, rot, `${garage.id}-u${idx}`, seed, null, deckY + deckT + 0.08);
+  });
+
+  mergeByMaterial(node, holder);
+  node.dispose();
+}
+
+/** Builds the one hill road: a raised asphalt hump with sidewalk fades and a walk collider. */
+export function buildHillRoad(ctx) {
+  const { scene, root, ox, oy, oz, ground } = ctx;
+  const { x0, x1, cz, z0, z1, halfRoad } = HILL_ROAD;
+  const width = x1 - x0;
+  const depth = z1 - z0;
+  const cx = (x0 + x1) / 2;
+  const midZ = (z0 + z1) / 2;
+  const mesh = MeshBuilder.CreateGround(
+    "city-hill-road",
+    { width, height: depth, subdivisions: 32, updatable: false },
+    scene,
+  );
+  const pos = mesh.getVerticesData(VertexBuffer.PositionKind);
+  const colors = new Float32Array((pos.length / 3) * 4);
+  const asphalt = Color3.FromHexString("#4a4f5c");
+  const walk = Color3.FromHexString("#dcd6cc");
+  const grass = Color3.FromHexString("#86c97a");
+  const stripe = Color3.FromHexString("#fff6d2");
+  for (let i = 0, c = 0; i < pos.length; i += 3, c += 4) {
+    const x = cx + pos[i];
+    const z = midZ + pos[i + 2];
+    const h = hillHeight(x, z);
+    pos[i + 1] = h;
+    const across = Math.abs(z - cz);
+    let col = grass;
+    if (across <= halfRoad) col = asphalt;
+    else if (z < cz) col = walk;
+    if (across < 0.22 && ((x - x0) % 6) < 2.6 && x > x0 + 3 && x < x1 - 3) col = stripe;
+    colors[c] = col.r;
+    colors[c + 1] = col.g;
+    colors[c + 2] = col.b;
+    colors[c + 3] = 1;
+  }
+  const normals = [];
+  VertexData.ComputeNormals(pos, mesh.getIndices(), normals);
+  mesh.setVerticesData(VertexBuffer.PositionKind, pos);
+  mesh.setVerticesData(VertexBuffer.NormalKind, normals);
+  mesh.setVerticesData(VertexBuffer.ColorKind, colors);
+  mesh.parent = root;
+  mesh.position.set(ox + cx, oy + ground + 0.025, oz + midZ);
+  mesh.isPickable = false;
+  mesh.receiveShadows = true;
+  const mat = new StandardMaterial("city-hill-road-mat", scene);
+  mat.diffuseColor = Color3.White();
+  mat.emissiveColor = new Color3(0.08, 0.08, 0.09);
+  mat.specularColor = new Color3(0.02, 0.02, 0.02);
+  mat.fogEnabled = false;
+  mesh.material = mat;
+  mesh.computeWorldMatrix(true);
+  const shape = new PhysicsShapeMesh(mesh, scene);
+  shape.material = { friction: 0.9, restitution: 0 };
+  const body = new PhysicsBody(mesh, PhysicsMotionType.STATIC, false, scene);
+  body.shape = shape;
+  body.setMassProperties({ mass: 0 });
+  body.disablePreStep = true;
 }
 
 /** Builds a smooth walkable & driveable hill park inside the city with trees and a hilltop gazebo. */

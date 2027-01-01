@@ -87,7 +87,7 @@ export function createGuideArrow(scene) {
       start = edgeDistance > 1 ? 0.3 : 0.1;
       length = Math.max(0.5, Math.min(1.5, edgeDistance - start - 0.12));
       slide.scaling.set(Math.min(1, length / 0.9), 1, length);
-      lift = LIFT[from.food] ?? 0.04;
+      lift = (LIFT[from.food] ?? 0.04) + (from.keyRise ?? 0);
       root.setEnabled(true);
     },
     hide() {

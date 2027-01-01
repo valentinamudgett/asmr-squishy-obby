@@ -51,7 +51,7 @@ export function makeLook(role, rand = Math.random, others = []) {
     held: rand() < (baby ? 0.55 : 0.15) ? (baby ? "blob" : pick(SQUISHIES, rand)) : "none",
     costume: !baby && rand() < 0.15 ? pick(COSTUMES.filter((costume) => costume.id !== "none"), rand).id : "none",
     dance: pick(MOVES, rand),
-    shape: rand() < 0.2 ? "blocky" : "human",
+    shape: rand() < 0.2 ? "blocky" : "doll",
   };
   return cleanLook(look);
 }

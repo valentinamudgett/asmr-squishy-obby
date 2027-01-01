@@ -1,4 +1,4 @@
-import { Color3, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3, VertexData } from "@babylonjs/core";
+import { Color3, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3, VertexData } from "@babylonjs/core";
 import { hexToColor3 } from "./geometry.js";
 import { t } from "./i18n.js";
 import { weaveBump } from "./surfaces.js";
@@ -391,25 +391,80 @@ export function buildCostumes(scene, headNode, body, { arms, skin, hand }) {
     return { side, wing };
   });
 
+  const carpetPaint = (name, width, height, paint) => {
+    const texture = new DynamicTexture(name, { width, height }, scene, false);
+    paint(texture.getContext(), width, height);
+    texture.update();
+    const made = new StandardMaterial(`${name}Mat`, scene);
+    made.diffuseTexture = texture;
+    made.diffuseColor = Color3.White();
+    made.emissiveColor = new Color3(0.06, 0.06, 0.06);
+    made.specularColor = new Color3(0.08, 0.08, 0.08);
+    made.backFaceCulling = false;
+    made.twoSidedLighting = true;
+    return made;
+  };
+  const carpetRainbow = carpetPaint("carpetRainbow", 32, 256, (ctx, width, height) => {
+    const wash = ctx.createLinearGradient(0, 0, 0, height);
+    wash.addColorStop(0, "#e44532");
+    wash.addColorStop(0.14, "#f07a2c");
+    wash.addColorStop(0.28, "#f3d445");
+    wash.addColorStop(0.44, "#5ed15a");
+    wash.addColorStop(0.6, "#3ad8d4");
+    wash.addColorStop(0.78, "#3d62e0");
+    wash.addColorStop(1, "#6b2db8");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, width, height);
+  });
+  const carpetTasselTip = carpetPaint("carpetTasselTip", 16, 64, (ctx, width, height) => {
+    const wash = ctx.createLinearGradient(0, 0, 0, height);
+    wash.addColorStop(0, "#3fbf4a");
+    wash.addColorStop(0.45, "#8ed63a");
+    wash.addColorStop(1, "#f0d84a");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, width, height);
+  });
+  const carpetSilver = new StandardMaterial("carpetSilver", scene);
+  carpetSilver.diffuseColor = hexToColor3("#e4e7ec");
+  carpetSilver.specularColor = new Color3(0.55, 0.56, 0.6);
+  carpetSilver.backFaceCulling = false;
+  carpetSilver.twoSidedLighting = true;
+
   const carpet = { head: null, back: pivot("carpetBack", body) };
   carpet.back.setEnabled(false);
   const carpetDeck = pivot("carpetDeck", carpet.back);
-  add(MeshBuilder.CreateBox("carpetTrim", { width: 0.98, height: 0.024, depth: 1.54 }, scene), carpetDeck, "#ffd24c", true);
-  const carpetBase = add(MeshBuilder.CreateBox("carpetBase", { width: 0.88, height: 0.032, depth: 1.42 }, scene), carpetDeck, "#6a28a8");
-  carpetBase.position.y = 0.004;
-  const carpetInner = add(MeshBuilder.CreateBox("carpetInner", { width: 0.64, height: 0.036, depth: 1.1 }, scene), carpetDeck, "#c82368");
-  carpetInner.position.y = 0.006;
-  const carpetStar = add(MeshBuilder.CreateBox("carpetStar", { width: 0.34, height: 0.04, depth: 0.34 }, scene), carpetDeck, "#ffd24c", true);
-  carpetStar.position.y = 0.008;
-  carpetStar.rotation.y = Math.PI / 4;
-  const carpetGem = add(MeshBuilder.CreateBox("carpetGem", { width: 0.14, height: 0.044, depth: 0.14 }, scene), carpetDeck, "#48e5ff", true);
-  carpetGem.position.y = 0.01;
-  carpetGem.rotation.y = Math.PI / 4;
+  add(MeshBuilder.CreateBox("carpetBorder", { width: 1.02, height: 0.03, depth: 1.58 }, scene), carpetDeck, "#e6e2da");
+  const carpetRug = add(MeshBuilder.CreateBox("carpetRug", { width: 0.84, height: 0.018, depth: 1.38 }, scene), carpetDeck, carpetRainbow);
+  carpetRug.position.y = 0.012;
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const tassel = add(MeshBuilder.CreateSphere(`carpetTassel${sx}_${sz}`, { diameter: 0.09, segments: 10 }, scene), carpetDeck, "#ffd24c", true);
-      tassel.position.set(sx * 0.49, -0.02, sz * 0.77);
-      tassel.scaling.set(0.75, 1.35, 0.75);
+      const tassel = pivot(`carpetTassel${sx}_${sz}`, carpetDeck);
+      tassel.position.set(sx * 0.5, -0.006, sz * 0.78);
+      tassel.rotation.y = Math.atan2(sx, sz);
+      tassel.rotation.x = 0.38;
+      const band = add(
+        MeshBuilder.CreateCylinder(`carpetBand${sx}_${sz}`, { height: 0.055, diameter: 0.078, tessellation: 16 }, scene),
+        tassel,
+        carpetSilver,
+      );
+      band.rotation.x = Math.PI / 2;
+      band.position.z = 0.03;
+      for (let ring = 0; ring < 3; ring += 1) {
+        const wrap = add(
+          MeshBuilder.CreateTorus(`carpetWrap${sx}_${sz}_${ring}`, { diameter: 0.086, thickness: 0.018, tessellation: 18 }, scene),
+          tassel,
+          carpetSilver,
+        );
+        wrap.rotation.x = Math.PI / 2;
+        wrap.position.z = 0.012 + ring * 0.018;
+      }
+      const tip = add(
+        MeshBuilder.CreateCylinder(`carpetTip${sx}_${sz}`, { height: 0.22, diameterTop: 0, diameterBottom: 0.1, tessellation: 14 }, scene),
+        tassel,
+        carpetTasselTip,
+      );
+      tip.rotation.x = Math.PI / 2;
+      tip.position.z = 0.16;
     }
   }
 

@@ -38,7 +38,8 @@ function skyHint(id) {
   }
 }
 
-const CARNIVAL_STOPS = [
+/** Cotton-candy dusk. Shared with city sunset so both skies stay the same. */
+export const CARNIVAL_STOPS = [
   [-1, "#2a1038"],
   [-0.2, "#6a1848"],
   [-0.02, "#ff6a3a"],
@@ -47,6 +48,10 @@ const CARNIVAL_STOPS = [
   [0.48, "#c45cff"],
   [1, "#3a1d78"],
 ];
+/** Gold disc sitting on the carnival sky. */
+export const CARNIVAL_SUN = "#ffd56a";
+/** Horizon gold from the carnival band just above the sun line. */
+export const CARNIVAL_FOG = "#ffb04a";
 const STARRY_STOPS = [
   [-1, "#05060f"],
   [-0.08, "#0c1030"],
@@ -80,7 +85,7 @@ const SEASON_COVERS = [
  * are meshes parked on the sky sphere, far past the track, with no colliders.
  * Leaving the yard (or picking Space) puts the usual look back and does not touch the obby backdrop.
  */
-export function bindCoasterSky(scene, coaster, world, graphics, tower) {
+export function bindCoasterSky(scene, coaster, world, graphics) {
   const root = new TransformNode("coaster-sky", scene);
   const groups = {
     carnival: buildCarnival(scene, root),
@@ -98,11 +103,7 @@ export function bindCoasterSky(scene, coaster, world, graphics, tower) {
   const open = document.querySelector("#coaster-sky-open");
   const picker = document.querySelector("#coaster-sky-picker");
   const list = document.querySelector("#coaster-sky-list");
-  const towerOpen = document.querySelector("#tower-sky-open");
-  const towerPicker = document.querySelector("#tower-sky-picker");
-  const towerList = document.querySelector("#tower-sky-list");
   const glyph = open?.querySelector("[data-sky-glyph]");
-  const towerGlyph = towerOpen?.querySelector("[data-sky-glyph]");
   let current = isCoasterSky(coaster.upgrades.sky) ? coaster.upgrades.sky : "space";
   // Visibility we borrowed from a holiday sky, put back the moment this sky steps aside.
   const covered = [];
@@ -131,25 +132,12 @@ export function bindCoasterSky(scene, coaster, world, graphics, tower) {
     }
   };
   fill(list);
-  fill(towerList);
   open?.addEventListener("click", () => {
     if (!picker) return;
     open.blur();
     const show = picker.hidden;
     picker.hidden = !show;
     open.setAttribute("aria-expanded", String(show));
-  });
-  towerOpen?.addEventListener("click", () => {
-    if (!towerPicker) return;
-    towerOpen.blur();
-    const show = towerPicker.hidden;
-    towerPicker.hidden = !show;
-    towerOpen.setAttribute("aria-expanded", String(show));
-    if (show) {
-      const places = document.querySelector("#tower-place-picker");
-      if (places) places.hidden = true;
-      document.querySelector("#tower-place-open")?.setAttribute("aria-expanded", "false");
-    }
   });
   paint();
 
@@ -167,12 +155,9 @@ export function bindCoasterSky(scene, coaster, world, graphics, tower) {
   function paint() {
     const sky = COASTER_SKIES.find((item) => item.id === current) ?? COASTER_SKIES[0];
     if (glyph) glyph.textContent = sky.emoji;
-    if (towerGlyph) towerGlyph.textContent = sky.emoji;
-    for (const host of [list, towerList]) {
-      host?.querySelectorAll("[data-sky]").forEach((button) => {
-        button.setAttribute("aria-pressed", String(button.dataset.sky === current));
-      });
-    }
+    list?.querySelectorAll("[data-sky]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.sky === current));
+    });
   }
 
   function yardMode(id) {
@@ -199,20 +184,16 @@ export function bindCoasterSky(scene, coaster, world, graphics, tower) {
     /** Before world.update, so this frame's backdrop matches the yard. */
     sync(active) {
       world.setYardSky(active ? yardMode(current) : null);
+      world.setYardSpace(Boolean(active && current === "space"));
     },
     /** After holiday skies update, so a coaster sky stays in front of them. */
     finish(active, time) {
       const coasterOn = coaster.active;
-      const towerOn = Boolean(tower?.active);
       if (picker && (!coasterOn || coaster.riding)) {
         picker.hidden = true;
         open?.setAttribute("aria-expanded", "false");
       }
-      if (towerPicker && !towerOn) {
-        towerPicker.hidden = true;
-        towerOpen?.setAttribute("aria-expanded", "false");
-      }
-      const id = (active || towerOn) ? current : "space";
+      const id = active ? current : "space";
       const show = id !== "space";
       uncover();
       if (!show) {
@@ -280,7 +261,7 @@ function buildCarnival(scene, root) {
   node.parent = root;
   const sky = buildGradientSky(scene, "coasterSkyCarnival", stops(CARNIVAL_STOPS));
   sky.parent = node;
-  sphere(scene, "coaster-sun", node, "#ffd56a", 56, 90, 130, 660);
+  sphere(scene, "coaster-sun", node, CARNIVAL_SUN, 56, 90, 130, 660);
   const balloons = [
     ["#ff4d8d", 16, -300, 170, 560, 0.2],
     ["#ffd23f", 11, -250, 210, 610, 1.3],

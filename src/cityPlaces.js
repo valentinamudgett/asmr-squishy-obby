@@ -23,7 +23,7 @@ export function foodName(id) {
 }
 
 /**
- * Each map sits on its own, far from the city and from each other (the tower places do the same).
+ * Each map sits on its own, far from the city and from each other.
  * 0 is the terminal, 1 the plane, then the trips in TRIPS order.
  */
 export function mapOrigin(index) {

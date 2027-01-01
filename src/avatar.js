@@ -446,6 +446,7 @@ export function buildAvatar(scene) {
     necklace,
     hipCloth,
     held: held.root,
+    neck,
     keep: [held.root, blaster.root, leftGrip, hipCloth, ...clothes.keep],
     hipY: HIP_Y,
     beltY: BELT_Y,
@@ -490,6 +491,8 @@ export function buildAvatar(scene) {
   let build = BUILDS.kid;
   // Where worn things go on the body shape worn now, smooth or blocky.
   let bodyFit = null;
+  // Blocky arms hang closer to the torso so the shoulders stay attached.
+  let armOut = ARM_OUT;
 
   /** The torso's half width and front and back depth at height `y` in body space, as built now. */
   const section = (y) => {
@@ -529,7 +532,13 @@ export function buildAvatar(scene) {
           head: base.head * 1.24,
           limb: base.limb * 1.06,
         }
-      : base;
+      : {
+          ...base,
+          legs: base.legs * 0.97,
+          torso: base.torso * 0.98,
+          arms: base.arms * 0.98,
+          head: base.head * 1.12,
+        };
     const torsoWidth = doll ? build.width * 0.88 : build.width;
     const torsoDepth = doll ? build.depth * 0.92 : build.depth;
     const mix = boy ? (age === "kid" ? 0.65 : 1) : age === "kid" ? 0.35 : 0;
@@ -646,10 +655,12 @@ export function buildAvatar(scene) {
       if (look.police) look = { ...look, outfit: POLICE_OUTFIT.id, costume: POLICE_CAP.id };
       const boy = look.body === "boy";
       const outfit = wearClothes(outfitFor(look.outfit, look.outfitParts), look.clothes);
-      const doll = look.shape === "doll";
+      // The retired Human body maps to Aesthetic so leftover looks still draw a full avatar.
+      const doll = look.shape !== "blocky";
       const smoothFit = shape(look.age, boy, doll);
-      const fit = blocky.fit(look.shape === "blocky" || doll ? look.shape : "none", build, smoothFit);
+      const fit = blocky.fit(doll ? "doll" : "blocky", build, smoothFit);
       bodyFit = fit;
+      armOut = doll ? ARM_OUT : 0.028;
       const hat = costumeById(look.costume).head;
       // Boys wear a dress outfit as a shirt with matching shorts and suspenders, and a mix-and-match skirt as shorts.
       const shorts = boy && Boolean(outfit.skirt);
@@ -718,7 +729,7 @@ export function buildAvatar(scene) {
           arm.parts[3].isVisible = openHands;
         }
       }
-      const hasShortBand = Boolean(outfit.shorts) && !outfit.skirt && (doll || (look.shape === "blocky" && outfit.shortDrop != null));
+      const hasShortBand = Boolean(outfit.shorts) && !outfit.skirt && (doll || look.shape === "blocky");
       const hasSmoothShorts = Boolean(outfit.shorts) && !outfit.skirt && !doll && look.shape !== "blocky" && outfit.shortDrop != null;
       const thigh = shorts ? outfit.skirt : doll || hasShortBand || hasSmoothShorts ? outfit.thigh : (outfit.shorts ?? outfit.thigh);
       const shoe = shoeFor(outfit);
@@ -862,8 +873,8 @@ export function buildAvatar(scene) {
       const armSwing = Math.sin(phase) * (0.75 + 0.5 * runBlend) * walkBlend;
       const pump = 0.35 * runBlend;
       const breathe = Math.sin(pose.time * 2.4) * 0.03 * (1 - walkBlend);
-      arms[0].pivot.rotation.set(-armSwing - pump - airBlend * 2.6, 0, -ARM_OUT - airBlend * 0.35 - breathe);
-      arms[1].pivot.rotation.set(armSwing - pump - airBlend * 2.6, 0, ARM_OUT + airBlend * 0.35 + breathe);
+      arms[0].pivot.rotation.set(-armSwing - pump - airBlend * 2.6, 0, -armOut - airBlend * 0.35 - breathe);
+      arms[1].pivot.rotation.set(armSwing - pump - airBlend * 2.6, 0, armOut + airBlend * 0.35 + breathe);
       legs[0].pivot.rotation.set(legSwing - airBlend * 0.45, 0, 0);
       legs[1].pivot.rotation.set(-legSwing + airBlend * 0.25, 0, 0);
       // The trailing knee folds as it swings back, more when running.

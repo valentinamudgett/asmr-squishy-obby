@@ -22,7 +22,7 @@ const BUBBLES = 40;
 /** Clouds begin on this level and are thickest at level 100, with the city still showing below. */
 const CLOUD_LEVEL = 45;
 const CLOUD_SPAN = 55;
-/** Past the clouds the sky darkens, stars come out, and the Earth curves away below. */
+/** Kept for the old climb-to-space blend. High levels stay in a normal sky. */
 export const SPACE_LEVEL = 120;
 export const SPACE_FULL = 160;
 /**
@@ -75,8 +75,10 @@ export function createWorld(scene, lavaY) {
   let lift = 0;
   let sunk = 0;
   let hemi = null;
-  // Coaster-yard sky. Null keeps the level-150 space look. Never writes the obby backdrop.
+  // Coaster-yard sky. Null is an obby backdrop, unless the yard asked for its space look.
+  // Never writes the obby backdrop.
   let yardSky = null;
+  let yardSpace = false;
   let yardHeld = false;
   let skyHidden = false;
   const earthRoot = earth.meshes[0].parent;
@@ -93,7 +95,7 @@ export function createWorld(scene, lavaY) {
       stars.mesh,
       ...earth.meshes,
     ],
-    /** 0 below SPACE_LEVEL, 1 from SPACE_FULL up. */
+    /** 0 on the climb. 1 only while the coaster yard is showing its space sky. */
     get space() {
       return Math.max(0, space);
     },
@@ -107,7 +109,7 @@ export function createWorld(scene, lavaY) {
     },
     /**
      * `drop` is how far a long fall has gone. The backdrop sinks with it, so the fall never reaches
-     * the sea. `indoors` (in the prison) keeps the cloud puffs, which follow you, out of the rooms.
+     * the sea. `indoors` keeps the cloud puffs, which follow you, out of the rooms.
      */
     update(time, dt, focus, level = 1, drop = 0, indoors = false) {
       if (!yardSky && yardHeld) {
@@ -122,7 +124,8 @@ export function createWorld(scene, lavaY) {
       const target = cloudTarget(level);
       if (cover < 0) cover = target;
       else cover += (target - cover) * (1 - Math.exp(-0.85 * dt));
-      const high = spaceTarget(level);
+      // The climb stays in the day's sky and clouds. Only the coaster yard still uses space.
+      const high = yardSpace ? 1 : spaceTarget(level);
       if (space < 0) space = high;
       else space += (high - space) * (1 - Math.exp(-0.6 * dt));
       sunk = drop;
@@ -230,11 +233,15 @@ export function createWorld(scene, lavaY) {
       return cover;
     },
     /**
-     * Coaster yard only. `null` is the usual space sky. "overlay" hides the Earth and stars
+     * Coaster yard only. `null` puts the obby sky back. "overlay" hides the Earth and stars
      * for a coaster sky mesh. Does not change the saved obby backdrop or the yard lights.
      */
     setYardSky(mode) {
       yardSky = mode === "hollywood" || mode === "newyork" || mode === "lava" || mode === "overlay" ? mode : null;
+    },
+    /** Coaster yard only. The yard's Space pick still shows Earth and stars. */
+    setYardSpace(on) {
+      yardSpace = Boolean(on);
     },
     /** "hollywood" is the sunset city. "newyork" is the night photo. "lava" keeps the sea and embers. */
     setBackdrop(mode) {
@@ -252,8 +259,8 @@ function cloudTarget(level) {
   return 0.2 + 0.8 * eased;
 }
 
-function spaceTarget(level) {
-  return smoothstep(SPACE_LEVEL, SPACE_FULL, level);
+function spaceTarget(_level) {
+  return 0;
 }
 
 function fadeMaterial(material, amount) {

@@ -326,10 +326,10 @@ export function themeFor(style) {
       fabric: "#f3efe6", fabric2: "#e7d3c4", accent2: "#b7c9dc", rug: "#f4efe4",
       duvet: "#fbfaf6", headboard: "#f7f4ef", bedFrame: "#f3efe6", vase: "#f7f4ef",
       leaf: "#3f8a4a", metal: "#c9a46a", cabinet: "#fbfaf7", counterTop: "#f4f0e8",
-      counterVein: "#d5cdc2", fridge: "#c4b5a4", fireplace: "classic", mantel: "#f7f4ef",
-      fireStone: "#f4f1ea", crystal: true, lamp: "#fff1d0", ceiling: "#fbfaf7",
+      counterVein: "#d5cdc2", fridge: "#c4b5a4", fireplace: "modern", mantel: "#f7f4ef",
+      fireStone: "#e8e0d4", crystal: false, cove: true, lamp: "#fff1d0", ceiling: "#fbfaf7",
     });
-    walls({ default: "#f7f5f1", bed3: "#f8f0e8", laundry: "#fbfaf7", basement: "#f6f1e8", stairwell: "#fbf7f0", garage: "#6e5340", game: "#c4a06a", dining: "#f7f5f1" });
+    walls({ default: "#f5f1ea", bed3: "#f5f1ea", laundry: "#fbfaf7", basement: "#f6f1e8", stairwell: "#fbf7f0", garage: "#6e5340", game: "#f5f1ea", dining: "#f5f1ea", hall0: "#f5f1ea", hall1: "#f5f1ea" });
     floors({
       default: ["marble", "#f3f0ea", "#d9d3c8"],
       kitchen: ["wood", "#e6d3b4", "#000"],
@@ -371,7 +371,7 @@ function apartmentLayout(th) {
       room("balcony", "balcony", "balcony", 0, -5.5, -7, 0.5, -5, { out: true }),
     ],
     doors: [
-      door(0, "x", 1.5, -3.5, 5.6, { kind: "open", h: 2.8 }),
+      door(0, "x", 1.5, -3.5, 5.6, { double: true }),
       door(0, "z", 6.5, 2.6, 1.0, { exit: true }),
       door(0, "z", 1, 0.85, 0.95),
       door(0, "z", 1, -1.6, 0.9),
@@ -394,10 +394,10 @@ function nightLoftLayout() {
       room("bath", "bath", "bathroom", 1, 8, -1, 11, 4),
     ],
     doors: [
-      door(0, "z", 2, 1.5, 4, { kind: "open", h: 3.0 }),
-      door(0, "z", 2, -3.5, 2.4, { kind: "open", h: 3.0 }),
+      door(0, "z", 2, 1.5, 4, { double: true }),
+      door(0, "z", 2, -3.5, 2.4, { double: true }),
       door(0, "x", -6, 6.5, 1.1, { exit: true, elevator: true }),
-      door(0, "x", -1, 8, 2.4, { kind: "open", h: 3.0 }),
+      door(0, "x", -1, 8, 2.4, { double: true }),
       door(1, "z", 2, -1, 10, { kind: "rail", skip: [[-4.3, -2.7]] }),
       door(1, "x", -1, 5, 1.0),
       door(1, "z", 8, 1.5, 0.9),
@@ -424,7 +424,7 @@ function hotelLayout() {
       door(0, "x", -5.6, -6, 1.0, { suite: true }),
       door(0, "x", 1, -4.5, 1.6),
       door(0, "z", 0, 3.5, 0.9),
-      door(0, "z", 0, -2.3, 2.4, { kind: "open", h: 2.9 }),
+      door(0, "z", 0, -2.3, 2.4, { double: true }),
       door(0, "z", 5, -2.3, 2.0, { kind: "glass" }),
     ],
     pools: [{ lv: 0, x0: 6.6, z0: -3.4, x1: 11.6, z1: 4.6, depth: 1.6, steps: "z0" }],
@@ -468,11 +468,11 @@ function houseLayout(th) {
     ],
     doors: [
       door(0, "x", -6, -5, 1.0, { exit: true }),
-      door(0, "z", -1, -2.5, 2.6, { kind: "open", h: 2.8 }),
+      door(0, "z", -1, -2.5, 2.6, { double: true }),
       door(0, "x", 1, -3, 1.1),
       door(0, "z", -5, 2.3, 0.9),
       door(0, "z", 3, 2.3, 1.0),
-      door(0, "x", 1, 6, 2.4, { kind: "open", h: 2.8 }),
+      door(0, "x", 1, 6, 2.4, { double: true }),
       door(0, "x", 6, 6, 1.8, { kind: "glass" }),
       door(0, "z", 9, 3.5, 1.0),
       door(1, "x", 1, -3, 1.0),
@@ -508,10 +508,10 @@ function penthouseLayout() {
     ],
     doors: [
       door(0, "x", -8, 5.9, 1.2, { exit: true }),
-      door(0, "z", 1, -6, 2.2, { kind: "open", h: 3.2 }),
-      door(0, "z", 1, -1, 4, { kind: "open", h: 3.2 }),
-      door(0, "x", -4, 5.5, 2.4, { kind: "open", h: 3.2 }),
-      door(0, "x", 2, -3, 2.0, { kind: "open", h: 3.2 }),
+      door(0, "z", 1, -6, 2.2, { double: true }),
+      door(0, "z", 1, -1, 4, { double: true }),
+      door(0, "x", -4, 5.5, 2.4, { double: true }),
+      door(0, "x", 2, -3, 2.0, { double: true }),
       door(0, "x", 2, -7, 1.1),
       door(0, "x", 2, 3.5, 1.0),
       door(0, "z", 6, 5, 0.9),
@@ -566,17 +566,17 @@ function mansionLayout(th, style) {
     ],
     doors: [
       door(0, "x", -10, 0, 1.8, { exit: true, double: true }),
-      door(0, "z", -5, -2, 2.4, { kind: "open", h: 3.4 }),
+      door(0, "z", -5, -2, 2.4, { double: true }),
       door(0, "z", -5, -7, 1.6),
-      door(0, "x", -4, -10.5, 3, { kind: "open", h: 3.4 }),
-      door(0, "z", -5, 6, 3, { kind: "open", h: 3.4 }),
-      door(0, "x", 1, -3, 2, { kind: "open", h: 3.4 }),
+      door(0, "x", -4, -10.5, 3, { double: true }),
+      door(0, "z", -5, 6, 3, { double: true }),
+      door(0, "x", 1, -3, 2, { double: true }),
       door(0, "z", 5, -7, 1.2),
       door(0, "z", 5, -1, 1.2, castle ? { secret: true } : {}),
       door(0, "z", 5, 7, 0.9),
       door(0, "x", 4, 12.5, 1.2),
       door(0, "z", 16, -1.6, 1.2),
-      door(0, "z", 13.6, -1.6, 1.6, { kind: "open", h: 2.8 }),
+      door(0, "z", 13.6, -1.6, 1.6, { double: true }),
       door(0, "x", 10, -10.5, villa ? 7 : 3, { kind: villa ? "beam" : "glass", h: villa ? 3.4 : DOOR_H + 0.3 }),
       door(0, "x", 10, 2, 1.8, { kind: "glass" }),
       door(1, "x", 1, 0, 10, { kind: "rail", skip: [[-1.3, 1.3]] }),
@@ -2079,6 +2079,7 @@ export function buildInterior(scene, { mats, style, low = false, origin }) {
       if (dk) F.desk(P(dk.x, dk.z, dk.ry, r), { w: 1.3 });
     },
     game(r) {
+      if (terraceRooms("game", r, terraceApi)) return;
       ctx.ceil = r.h;
       const c = centerSpot(r, 2.5, 1.4, { margin: 1.0, ry: r.x1 - r.x0 > r.z1 - r.z0 ? 0 : Math.PI / 2 });
       if (c) F.poolTable(P(c.x, c.z, c.ry, r));

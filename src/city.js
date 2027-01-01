@@ -18,19 +18,23 @@ import { bindGarage } from "./cityGarage.js";
 import { createPeople } from "./cityPeople.js";
 import { waterAt } from "./cityWater.js";
 import { recordKit } from "./cityMap.js";
-import { buildCar, createKit as propKit, createMaterials, createSign, furnish, INSIDE, mergeByMaterial, OUTSIDE } from "./cityProps.js";
+import { buildCar, createKit as propKit, createMaterials, createSign, furnish, INSIDE, mergeByMaterial, OUTSIDE, shopAwning, shopEntry, shopPane } from "./cityProps.js";
 import { createForest } from "./cityTrees.js";
 import { buildFrontDoor } from "./cityDoors.js";
 import { buildInterior } from "./cityRooms.js";
 import {
   buildGasStation,
   buildHillPark,
+  buildHillRoad,
   buildOuterHills,
+  buildParkingGarage,
   buildPlaza,
   expansionPlaces,
   GAS_STATIONS,
   HILL_PARKS,
+  HILL_ROAD,
   hillHeight,
+  PARKING_GARAGE,
   PLAZAS,
   specialBlockAt,
 } from "./cityExpand.js";
@@ -40,7 +44,7 @@ import { FOOT_OFFSET } from "./player.js";
 const SAVE_KEY = "asmr-squishy-obby:city";
 const CAR_KEY = "asmr-squishy-obby:city-car";
 
-/** Far from the course, the prison, the coaster yard, and the tower. City coordinates are relative to this. */
+/** Far from the course and the coaster yard. City coordinates are relative to this. */
 const OX = -2600;
 const OY = 160;
 const OZ = 2600;
@@ -500,19 +504,22 @@ export function createCity(scene, { coins, graphics, quality = () => "high", ava
 
   function dressLot(k, a, lot, style, mine, isMain) {
     const { w, h, setback } = lot;
-    const name = createSign(scene, lot.anim, t(style.nameKey), lot.type === "house" ? 3.6 : 7, lot.type === "house" ? 0.8 : 1.4, "#fff6ea", "#4d315f");
-    if (lot.type === "house") {
-      name.place(-2.4, 1.3, -setback + 1.5);
-      k.box(0.12, 1.8, 0.12, -4.1, 0.9, -setback + 1.55, "#7a4e2d");
-      k.box(0.12, 1.8, 0.12, -0.7, 0.9, -setback + 1.55, "#7a4e2d");
-    } else {
-      name.place(
-        style.id === "man-terrace" ? -21.2 : 0,
-        style.id === "man-terrace" ? 4.4 : lot.type === "hotel" ? 4.4 : lot.type === "mansion" ? 6 : 4.2,
-        style.id === "man-terrace" ? -0.6 : lot.type === "mansion" ? -4.05 : -0.6,
-      );
+    // Cozy Mansion has no name board on the facade; other homes still show their style name.
+    if (style.id !== "man-terrace") {
+      const name = createSign(scene, lot.anim, t(style.nameKey), lot.type === "house" ? 3.6 : 7, lot.type === "house" ? 0.8 : 1.4, "#fff6ea", "#4d315f");
+      if (lot.type === "house") {
+        name.place(-2.4, 1.3, -setback + 1.5);
+        k.box(0.12, 1.8, 0.12, -4.1, 0.9, -setback + 1.55, "#7a4e2d");
+        k.box(0.12, 1.8, 0.12, -0.7, 0.9, -setback + 1.55, "#7a4e2d");
+      } else {
+        name.place(
+          0,
+          lot.type === "hotel" ? 4.4 : lot.type === "mansion" ? 6 : 4.2,
+          lot.type === "mansion" ? -4.05 : -0.6,
+        );
+      }
+      lot.signs.push(name);
     }
-    lot.signs.push(name);
     if (!mine) {
       const sale = createSign(
         scene,
@@ -611,11 +618,18 @@ export function createCity(scene, { coins, graphics, quality = () => "high", ava
     far.isPickable = false;
 
     for (const r of ROADS) {
-      k.box(ROAD_END * 2, 0.04, ROAD_W, 0, 0.02, r, "#4a4f5c");
+      if (r === HILL_ROAD.cz) {
+        const left = HILL_ROAD.x0 + ROAD_END;
+        const right = ROAD_END - HILL_ROAD.x1;
+        k.box(left, 0.04, ROAD_W, -ROAD_END + left / 2, 0.02, r, "#4a4f5c");
+        k.box(right, 0.04, ROAD_W, HILL_ROAD.x1 + right / 2, 0.02, r, "#4a4f5c");
+      } else {
+        k.box(ROAD_END * 2, 0.04, ROAD_W, 0, 0.02, r, "#4a4f5c");
+      }
       k.box(ROAD_W, 0.04, ROAD_END * 2, r, 0.021, 0, "#4a4f5c");
       for (let s = -ROAD_END + 2; s < ROAD_END - 2; s += 6) {
         if (ROADS.some((cross) => Math.abs(cross - s) < ROAD_W / 2 + 2)) continue;
-        k.box(2.6, 0.02, 0.22, s, 0.045, r, "#fff6d2");
+        if (!(r === HILL_ROAD.cz && s > HILL_ROAD.x0 && s < HILL_ROAD.x1)) k.box(2.6, 0.02, 0.22, s, 0.045, r, "#fff6d2");
         k.box(0.22, 0.02, 2.6, r, 0.046, s, "#fff6d2");
       }
       for (const cross of ROADS) {
@@ -658,8 +672,8 @@ export function createCity(scene, { coins, graphics, quality = () => "high", ava
             const x = cx + sx * (BLOCK_HALF - 1.2);
             const z = cz + sz * (BLOCK_HALF - 1.2);
             const r = look();
-            plant(r < 0.38 ? "oak" : r < 0.6 ? "birch" : r < 0.84 ? "palm" : "cherry", x, z, 0.78 + look() * 0.2, look);
-            forest.add("pit", x, z, { yaw: Math.floor(look() * 4) * (Math.PI / 2) });
+            plant(r < 0.38 ? "oak" : r < 0.6 ? "birch" : r < 0.84 ? "palm" : "cherry", x, z, 0.78 + look() * 0.2, look, hillHeight(x, z));
+            forest.add("pit", x, z, { yaw: Math.floor(look() * 4) * (Math.PI / 2), y: hillHeight(x, z) });
             carOnly(x, z, 0.5);
           }
         }
@@ -671,7 +685,9 @@ export function createCity(scene, { coins, graphics, quality = () => "high", ava
 
     for (const station of GAS_STATIONS) buildGasStation(station, expandCtx, holder);
     for (const plaza of PLAZAS) buildPlaza(plaza, expandCtx, holder);
+    buildParkingGarage(PARKING_GARAGE, expandCtx, holder);
     for (const hp of HILL_PARKS) buildHillPark(hp, expandCtx, holder, look);
+    buildHillRoad(expandCtx);
 
     const rim = EDGE - 8;
     const treeRing = EDGE - 12;
@@ -805,21 +821,24 @@ export function createCity(scene, { coins, graphics, quality = () => "high", ava
     const thick = 0.4;
     const wing = (w - door) / 2;
     // Hollow shell with a door, so cityStores.js can fill the room. The pizza on the roof stays.
+    const brick = mats.brick("pizza-wall", "#c65b4a", "#ead9cc");
+    const plaster = mats.stone("pizza-plaster", "#f3e4d4", { grain: 0.05, blotch: 0.04, speck: 0.03, streaks: 0.02, seed: 77 });
     sk.box(w - 0.8, 0.05, d - 0.5, 0, 0.06, d / 2, "#f6efe4");
-    sk.box(thick, h, d, -w / 2, h / 2, d / 2, "#fff6ea");
-    sk.box(thick, h, d, w / 2, h / 2, d / 2, "#fff6ea");
-    sk.box(w, h, thick, 0, h / 2, d - thick / 2, "#fff6ea");
-    sk.box(wing, h, thick, -(door / 2 + wing / 2), h / 2, thick / 2, "#fff6ea");
-    sk.box(wing, h, thick, door / 2 + wing / 2, h / 2, thick / 2, "#fff6ea");
-    sk.box(door, h - 2.5, thick, 0, 2.5 + (h - 2.5) / 2, thick / 2, "#fff6ea");
-    sk.box(w + 0.6, 0.5, d + 0.6, 0, h + 0.25, d / 2, "#e23b4a");
-    for (const x of [-w * 0.28, w * 0.28]) sk.box(2.1, 1.5, 0.08, x, 3.3, -0.02, "#ffe7a8", { glow: 0.25 });
-    for (let x = -w / 2 + 1; x < w / 2; x += 2) {
-      sk.box(1, 0.1, 1.6, x, 3.2, -0.7, (x / 2) % 2 ? "#e23b4a" : "#ffffff", { rx: -0.35 });
+    sk.texBox(thick, h, d, -w / 2, h / 2, d / 2, brick, 1.35, { hex: "#c65b4a" });
+    sk.texBox(thick, h, d, w / 2, h / 2, d / 2, brick, 1.35, { hex: "#c65b4a" });
+    sk.texBox(w, h, thick, 0, h / 2, d - thick / 2, brick, 1.35, { hex: "#c65b4a" });
+    sk.texBox(wing, h, thick, -(door / 2 + wing / 2), h / 2, thick / 2, plaster, 2.1, { hex: "#f3e4d4" });
+    sk.texBox(wing, h, thick, door / 2 + wing / 2, h / 2, thick / 2, plaster, 2.1, { hex: "#f3e4d4" });
+    sk.texBox(door, h - 2.5, thick, 0, 2.5 + (h - 2.5) / 2, thick / 2, plaster, 2.1, { hex: "#f3e4d4" });
+    sk.box(wing - 0.1, 0.42, 0.18, -(door / 2 + wing / 2), 0.26, -0.02, "#8a4036");
+    sk.box(wing - 0.1, 0.42, 0.18, door / 2 + wing / 2, 0.26, -0.02, "#8a4036");
+    sk.box(w + 0.7, 0.5, d + 0.7, 0, h + 0.22, d / 2, "#e23b4a");
+    sk.box(w + 0.85, 0.14, d + 0.85, 0, h + 0.5, d / 2, "#f0d2c4");
+    for (const x of [-w * 0.28, w * 0.28]) {
+      shopPane(sk, x, 1.72, -0.08, 3.15, 2.05, { frame: "#5a2a24", glass: "#ffe7b8", inside: false, glow: 0.16, sill: "#e8d2b8" });
     }
-    sk.box(0.14, 2.45, 0.16, -door / 2, 1.22, -0.02, "#7a4e2d");
-    sk.box(0.14, 2.45, 0.16, door / 2, 1.22, -0.02, "#7a4e2d");
-    sk.box(door, 0.14, 0.16, 0, 2.48, -0.02, "#7a4e2d");
+    shopAwning(sk, 0, 0, w - 0.4, "#e23b4a", { y: 3.18, depth: 1.45 });
+    shopEntry(sk, 0, -0.04, { frame: "#7a4e2d", w: door, h: 2.45, leaf: "#8a5a32", step: "#e4d3c0" });
     sk.cyl(8, 8, 0.6, 0, lot.h + 3.5, lot.d * 0.4, "#f0b429", { rx: -1.1, tess: 28 });
     sk.cyl(7, 7, 0.62, 0, lot.h + 3.5, lot.d * 0.4, "#e2563b", { rx: -1.1, tess: 28 });
     for (const [x, y] of [[-1.8, 0.8], [1.5, 1.4], [0.2, -0.6], [-0.6, 2.2], [2, -0.8], [-2.2, -1]]) {
@@ -873,8 +892,26 @@ export function createCity(scene, { coins, graphics, quality = () => "high", ava
     const toward = Math.atan2(turn.x - at.x, turn.z - at.z);
     const steer = Math.max(-0.5, Math.min(0.5, angleDiff(toward, bot.heading) * 2.2));
     bot.steer += (steer - bot.steer) * Math.min(1, dt * 8);
-    bot.model.root.position.set(OX + bot.x, OY + 0.03, OZ + bot.z);
+    const hillY = hillHeight(bot.x, bot.z);
+    bot.model.root.position.set(OX + bot.x, OY + 0.03 + hillY, OZ + bot.z);
     bot.model.root.rotation.y = bot.heading;
+    let slopePitch = 0;
+    let slopeRoll = 0;
+    if (hillY > 0.005) {
+      const sin = Math.sin(bot.heading);
+      const cos = Math.cos(bot.heading);
+      const step = 1.1;
+      const hf = hillHeight(bot.x + sin * step, bot.z + cos * step);
+      const hb = hillHeight(bot.x - sin * step, bot.z - cos * step);
+      const hr = hillHeight(bot.x + cos * step, bot.z - sin * step);
+      const hl = hillHeight(bot.x - cos * step, bot.z + sin * step);
+      slopePitch = -Math.atan2(hf - hb, step * 2);
+      slopeRoll = Math.atan2(hr - hl, step * 2);
+    }
+    if (bot.model.body) {
+      bot.model.body.rotation.x = slopePitch;
+      bot.model.body.rotation.z = slopeRoll;
+    }
     for (const wheel of bot.model.wheels) {
       wheel.spin.rotation.x += (bot.speed * dt) / (bot.model.wheelR ?? WHEEL_R);
       if (wheel.front) wheel.pivot.rotation.y = bot.steer;
@@ -914,6 +951,7 @@ export function createCity(scene, { coins, graphics, quality = () => "high", ava
     else if (side === 2) [p.x, p.z, walker.heading] = [cx - t, cz + R, -Math.PI / 2];
     else [p.x, p.z, walker.heading] = [cx - R, cz - t, Math.PI];
     if (walker.dir < 0) walker.heading += Math.PI;
+    p.y = hillHeight(p.x, p.z);
   }
 
   function walk(dt, me, count) {
@@ -1727,10 +1765,14 @@ export function createCity(scene, { coins, graphics, quality = () => "high", ava
       action = exitActionFor(s.kind);
     } else if (room) {
       action = lift?.riding ? null : lift?.action(foot) ?? null;
+      let nearExit = null;
+      let bestExitD = Infinity;
       for (const door of action || lift?.riding ? [] : room.inside?.exits ?? [room.door]) {
-        if (Math.hypot(foot.x - door.x, foot.z - door.z) < 1.7 && (door.y === undefined || Math.abs(foot.y - door.y) < 1.2)) {
-          action = "homeExit";
-          exitYard = Boolean(door.yard);
+        if (door.y !== undefined && Math.abs(foot.y - door.y) >= 1.2) continue;
+        const d = Math.hypot(foot.x - door.x, foot.z - door.z);
+        if (d < 1.7 && d < bestExitD) {
+          bestExitD = d;
+          nearExit = door;
         }
       }
       if (!action && !lift?.riding) {
@@ -1765,18 +1807,48 @@ export function createCity(scene, { coins, graphics, quality = () => "high", ava
             nearDoor = d;
           }
         }
+        // Closest prompt wins, so a mug on the table beats a farther chair or the front door.
         const doorBias = nearDoor && !nearDoor.isOpen ? -0.25 : 0;
-        if (nearDoor && (!nearSpot || bestDoorD + doorBias <= bestSpotD) && (!nearPickup || bestDoorD + doorBias <= bestPickD)) {
-          action = nearDoor.isOpen ? "closeDoor" : "openDoor";
-        } else if (nearSpot && (!nearPickup || bestSpotD <= bestPickD + 0.15)) {
-          action = nearSpot.kind;
-        } else if (nearPickup) {
-          action = "pickup";
-          actionItem = nearPickup.nameKey;
-        } else if (heldItem) {
+        let bestD = Infinity;
+        const offer = (d, apply) => {
+          if (d < bestD) {
+            bestD = d;
+            apply();
+          }
+        };
+        if (nearPickup) {
+          offer(bestPickD, () => {
+            action = "pickup";
+            actionItem = nearPickup.nameKey;
+          });
+        }
+        if (nearSpot) {
+          // A chair or bed beside a table should not hide the mug sitting on it.
+          offer(bestSpotD + (nearPickup ? 0.55 : 0), () => {
+            action = nearSpot.kind;
+            actionItem = null;
+          });
+        }
+        if (nearDoor) {
+          offer(bestDoorD + doorBias, () => {
+            action = nearDoor.isOpen ? "closeDoor" : "openDoor";
+            actionItem = null;
+          });
+        }
+        if (nearExit) {
+          offer(bestExitD, () => {
+            action = "homeExit";
+            exitYard = Boolean(nearExit.yard);
+            actionItem = null;
+          });
+        }
+        if (!action && heldItem) {
           action = "drop";
           actionItem = heldItem.item.nameKey;
         }
+      } else if (!action && nearExit) {
+        action = "homeExit";
+        exitYard = Boolean(nearExit.yard);
       }
       if (!action && addonAction) action = addonAction;
     } else if (addonAction) action = addonAction;
@@ -2265,8 +2337,6 @@ export function createCity(scene, { coins, graphics, quality = () => "high", ava
 export function bindCity(city, { coins, blip, onCoins, onToast, onSpot }) {
   const garage = bindGarage(city, { blip, onToast });
   const hud = document.querySelector("#city-hud");
-  const statusEl = document.querySelector("#city-status");
-  const homeLine = document.querySelector("#city-home-line");
   const root = document.querySelector("#city-homes");
   const tabs = document.querySelector("#city-home-tabs");
   const list = document.querySelector("#city-home-list");
@@ -2276,8 +2346,6 @@ export function bindCity(city, { coins, blip, onCoins, onToast, onSpot }) {
   let type = "apartment";
   let armed = null;
   let armTimer = 0;
-  let shownStatus = "";
-  let shownHome = "";
 
   const renderTabs = () => {
     tabs.replaceChildren();
@@ -2453,7 +2521,7 @@ export function bindCity(city, { coins, blip, onCoins, onToast, onSpot }) {
     addSheet(sheet) {
       extras.push(sheet);
     },
-    /** Shows the bottom buttons and the home chip while you're in the city (not while you're away on a trip). */
+    /** Shows the bottom buttons while you're in the city (not while you're away on a trip). */
     tick(showHud) {
       hud.hidden = !showHud || city.away;
       if (!showHud) {
@@ -2465,18 +2533,6 @@ export function bindCity(city, { coins, blip, onCoins, onToast, onSpot }) {
       if (city.away) {
         if (open) close();
         if (garage.open) garage.close();
-        return;
-      }
-      const job = city.job;
-      const status = job.phase === "deliver" ? t("city.jobDeliver").replace("{s}", String(job.seconds)) : "";
-      if (status !== shownStatus) {
-        shownStatus = status;
-        statusEl.textContent = status;
-      }
-      const home = t("city.homeLine").replace("{name}", t(homeStyle(city.mainId)?.nameKey ?? "home.aptStudio"));
-      if (home !== shownHome) {
-        shownHome = home;
-        homeLine.textContent = home;
       }
     },
   };

@@ -71,6 +71,7 @@ export function recordKit(kit, shapes, origin) {
     return { kind: "disc", x: p.x, z: p.z, r: size / 2, top: f.y + top, color };
   };
   note("box", (w, h, d, x, y, z, hex, o) => (hex ? rect(w, h, d, x, y, z, hex, o) : null));
+  note("texBox", (w, h, d, x, y, z, _material, _tile, o) => rect(w, h, d, x, y, z, o?.hex ?? "#d4cdc3", o));
   note("windowBox", (w, h, d, x, y, z) => rect(w, h, d, x, y, z, "#e6dcef"));
   note("cyl", (top, bottom, h, x, y, z, hex, o) => disc(Math.max(top, bottom), y + (h * (o?.sy ?? 1)) / 2, x, z, hex, o));
   note("ball", (diameter, x, y, z, hex, o) => disc(diameter, y + (diameter * (o?.sy ?? 1)) / 2, x, z, hex, o));

@@ -4,7 +4,6 @@ import {
   DefaultRenderingPipeline,
   DirectionalLight,
   Engine,
-  FreeCamera,
   HavokPlugin,
   HemisphericLight,
   ImageProcessingConfiguration,
@@ -19,9 +18,9 @@ import { createAudio } from "./audio.js";
 import { createLavaPop } from "./boom.js";
 import { createBots } from "./bot.js";
 import { bindTrolls } from "./botTroll.js";
-import { awardLevelCoin, createCoinPop, earnCoins, grantCoasterPurse, LEVEL_COINS, loadCoins, spendCoins } from "./coins.js";
+import { bindKeySounds } from "./keySounds.js";
+import { awardLevelCoin, createCoinPop, earnCoins, grantCoasterPurse, LEVEL_COINS, loadCoins } from "./coins.js";
 import { bindCoasterShop, COASTER_LEVEL, createCoaster, RIDE_PAY } from "./coaster.js";
-import { bindTowerPlaces, bindTowerShop, createTower, PLACES } from "./tower.js";
 import { bindCity, createCity } from "./city.js";
 import { createCityMap } from "./cityMap.js";
 import { bindCityTeleport } from "./cityTeleport.js";
@@ -37,7 +36,6 @@ import { buildAvatar, createPreview } from "./avatar.js";
 import { CLOTHES, clothesById, CLOTHES_SLOTS, defaultClothes, drawClothesPicture } from "./clothes.js";
 import { COSTUMES, costumeById, flightFor } from "./costumes.js";
 import { createCourse, LAVA_Y, PADS_PER_LEVEL } from "./course.js";
-import { BOSS_LEVEL, createEscape, KILLER_LEVEL, LAVA_LEVEL, SODA_PRICE, SODA_SPEED, VENDING_LEVEL } from "./escape.js";
 import { CUSTOM_FACE, drawFace, EYE_COLORS, FACE_PARTS, faceImageReady, FACES, onFaceImageLoad } from "./faces.js";
 import { BUBBLE_LIFT, createBubble } from "./figure.js";
 import { DANCES } from "./dances.js";
@@ -84,12 +82,10 @@ import {
   paintOverlay,
   paintPattern,
   pictureFill,
-  PRISONER_OUTFIT,
 } from "./outfits.js";
 import { SONGS } from "./songs.js";
 import { smoothstep } from "./geometry.js";
 import { createPlayer, FOOT_OFFSET, STAIR_RUN } from "./player.js";
-import { createPrison, FREEDOM_LEVEL, isPrisonLevel, PRISON_LEVEL } from "./prison.js";
 import { hairColorKey, isOwned, itemKey, loadWallet, priceOf, SHOP_GROUPS, SHOP_ITEMS, tryBuy } from "./rewards.js";
 import { createShopkeepers } from "./shopkeepers.js";
 import { bindSocial } from "./social.js";
@@ -104,61 +100,33 @@ const bootStatus = document.querySelector("#boot-status");
 const bootBar = document.querySelector("#boot-bar");
 const bootFill = document.querySelector("#boot-fill");
 const levelEl = document.querySelector("#level");
-const escapeStat = document.querySelector("#escape-stat");
-const escapeCount = document.querySelector("#escape-count");
-const sodaStat = document.querySelector("#soda-stat");
-const keyStat = document.querySelector("#key-stat");
-const nabStat = document.querySelector("#nab-stat");
-const nabCountEl = document.querySelector("#nab-count");
 const actionPrompt = document.querySelector("#action-prompt");
 const actionButton = document.querySelector("#action-button");
 const coinsEl = document.querySelector("#coins");
 const menuCoinsEl = document.querySelector("#menu-coins");
 const shopCoinsEl = document.querySelector("#shop-coins");
 const coasterCoinsEl = document.querySelector("#coaster-coins");
-const towerPayEl = document.querySelector("#tower-pay");
-const towerPurseEl = document.querySelector("#tower-purse");
-const towerPayAmount = document.querySelector("#tower-pay-amount");
-const towerPayNote = document.querySelector("#tower-jump-note");
-const towerWinsEl = document.querySelector("#tower-wins");
-const towerMapEl = document.querySelector("#tower-map");
-const towerMapYou = document.querySelector("#tower-map-you");
-const towerMapHeight = document.querySelector("#tower-map-height");
-const towerMapPlace = document.querySelector("#tower-map-place");
-const towerHudEl = document.querySelector("#tower-hud");
 const coins = loadCoins();
 const hintEl = document.querySelector("#hint");
 const toastEl = document.querySelector("#toast");
 const fadeEl = document.querySelector("#fade");
-const bossHud = document.querySelector("#boss-hud");
-const livesEl = document.querySelector("#lives");
-const bossFill = document.querySelector("#boss-fill");
 const debugEl = document.querySelector("#debug");
 const settingsEl = document.querySelector("#settings");
 const shopEl = document.querySelector("#shop");
 const qualityNote = document.querySelector("#quality-note");
 const showDebug = new URLSearchParams(location.search).has("debug");
 const BEST_KEY = "asmr-squishy-obby:best";
+/** The level of the last checkpoint button pressed. Next visit starts there. */
+const CHECKPOINT_KEY = "asmr-squishy-obby:checkpoint";
 const PLAYER_KEY = "asmr-squishy-obby:player";
 const NY_AIM_RAISE = 0.5;
+/** A drop this far onto the room's floor is a fall back to the start, not just a hop. */
+const FLOOR_FALL = 4;
 /** How long a fall off the course lasts, from leaving the ground, before you are put back on your last safe pad. */
 const FALL_SECONDS = 2.5;
 const MIN_PLUNGE_SECONDS = 0.5;
-/** Paid once, the first time you break out of Capybara Prison. */
-const ESCAPE_COINS = 25;
-/** How long the screen goes dark between touching the level-50 checkpoint and waking up in the cell. */
+/** How long the screen goes dark between the climb and the roller coaster yard. */
 const LOCK_SECONDS = 0.55;
-/** The pad index sent to other players while you're in the prison, which isn't on the course. */
-const PRISON_INDEX = -1;
-/** Playing as police: coins for each prisoner you catch, and how close you have to get to a player or bot. */
-const NAB_COINS = 10;
-const NAB_REACH = 1.1;
-/**
- * A police player's catch only counts from about this close, and only once in this many seconds,
- * longer than their own wait so standing on your checkpoint can't catch you over and over.
- */
-const NABBED_REACH = 3;
-const NABBED_COOLDOWN = 10;
 /**
  * Each holiday game style shows only in its own month, by the player's own clock: Valentine's Day
  * in February, Halloween in October, Thanksgiving in November, Christmas in December.
@@ -167,6 +135,9 @@ const NABBED_COOLDOWN = 10;
 const DEBUG_MONTH = showDebug ? Number.parseInt(new URLSearchParams(location.search).get("month"), 10) : NaN;
 const MONTH = DEBUG_MONTH >= 1 && DEBUG_MONTH <= 12 ? DEBUG_MONTH - 1 : new Date().getMonth();
 const SEASONAL_THEMES = { valentines: MONTH === 1, halloween: MONTH === 9, thanksgiving: MONTH === 10, christmas: MONTH === 11 };
+// Roller coaster and City life are hidden from the start menu for now.
+// Set SHOW_OTHER_GAMES to true to show them again.
+const SHOW_OTHER_GAMES = false;
 
 const look = loadLook();
 const wallet = loadWallet(look, coins, loadBest());
@@ -270,8 +241,8 @@ async function bootGame() {
   scene.skipPointerDownPicking = true;
   scene.skipPointerUpPicking = true;
   scene.collisionsEnabled = false;
-  // Babylon still walks children of a hidden parent every frame. Skip those so the city,
-  // tower, and coaster yard do not tax the climb while they are switched off.
+  // Babylon still walks children of a hidden parent every frame. Skip those so the city
+  // and coaster yard do not tax the climb while they are switched off.
   const meshCandidates = { data: [], length: 0 };
   scene.getActiveMeshCandidates = () => {
     const data = meshCandidates.data;
@@ -300,11 +271,11 @@ async function bootGame() {
   const world = createWorld(scene, LAVA_Y);
   bootProgress.set(0.5);
   const audio = await createAudio();
+  audio.setMusic(loadPlayerPreferences().music);
   bootProgress.set(0.7);
   let graphics = null;
   // The holiday game styles by theme name, filled in once graphics exist.
   const seasons = {};
-  let prison = null;
   let best = loadBest();
   if (best >= COASTER_LEVEL && grantCoasterPurse(coins)) showCoins();
   const day = courseDay();
@@ -314,14 +285,12 @@ async function bootGame() {
       audio.attachPad(pad).catch((error) => console.warn("Pad sound failed", error));
       graphics?.addPad(pad);
       for (const season of Object.values(seasons)) season.addPad(pad);
-      prison?.addPad(pad);
       coaster?.mark(pad);
     },
     onRemove(pad) {
       audio.detachPad(pad);
       graphics?.removePad(pad);
       for (const season of Object.values(seasons)) season.removePad(pad);
-      prison?.removePad(pad);
       coaster?.unmark(pad);
       if (pad.flight) graphics?.removeStair(pad.flight);
     },
@@ -331,7 +300,7 @@ async function bootGame() {
     onHazards(pad) {
       graphics?.addHazards(pad);
     },
-  }, isPrisonLevel(best) ? PRISON_LEVEL : best, courseSeed(day));
+  }, loadCheckpoint(), courseSeed(day));
 
   const avatar = buildAvatar(scene);
   avatar.apply(look);
@@ -339,47 +308,9 @@ async function bootGame() {
 
   const spawn = course.standOn(course.start, FOOT_OFFSET);
   let checkpointPad = course.start;
-  let escape = null;
-  // Shown after a capybara's catch close-up, until a fresh click, tap, Enter, or Space.
-  const gameOverEl = document.querySelector("#game-over");
-  const gameOverContinue = document.querySelector("#game-over-continue");
-  let gameOver = false;
-  let armGameOver = false;
-  function setGameOverInert(on) {
-    for (const child of document.body.children) {
-      if (child !== gameOverEl) child.inert = on;
-    }
-  }
-  function showGameOver() {
-    if (gameOver) return;
-    gameOver = true;
-    gameOverEl.hidden = false;
-    setGameOverInert(true);
-    gameOverContinue.focus({ preventScroll: true });
-  }
-  function hideGameOver() {
-    if (!gameOver) return;
-    gameOver = false;
-    gameOverEl.hidden = true;
-    setGameOverInert(false);
-    canvas.focus({ preventScroll: true });
-  }
-  gameOverContinue.addEventListener("click", () => hideGameOver());
-  // Registered before the player, so Space continues without also queueing a jump.
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      if (!gameOver || event.repeat) return;
-      if (event.code !== "Enter" && event.code !== "NumpadEnter" && event.code !== "Space") return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      hideGameOver();
-    },
-    true,
-  );
   let swimToastAt = -Infinity;
   const player = createPlayer(scene, spawn, {
-    findPad: (foot) => course.findPad(foot) ?? escape?.findPad(foot) ?? null,
+    findPad: (foot) => course.findPad(foot) ?? null,
     onLand: (pad, impact) => {
       const amount = pad.kind === "spring" ? 0.95 : Math.min(0.9, 0.4 + impact / 14);
       pad.kick(amount);
@@ -423,10 +354,6 @@ async function bootGame() {
   seasons.thanksgiving = createThanksgiving(scene, seasonContext);
   seasons.christmas = createChristmas(scene, seasonContext);
   seasons.valentines = createValentines(scene, seasonContext);
-  prison = createPrison(scene);
-  for (const pad of course.pads) prison.addPad(pad);
-  escape = createEscape(scene, { graphics, audio, avatar });
-  escape.setPolice(look.police);
   coaster = createCoaster(scene);
   for (const pad of course.pads) coaster.mark(pad);
   const shopkeepers = createShopkeepers(scene, graphics, coaster);
@@ -453,37 +380,12 @@ async function bootGame() {
       shopkeepers.thanks("decor");
     },
   });
-  const tower = createTower(scene, graphics);
-  const yardSky = bindCoasterSky(scene, coaster, world, graphics, tower);
+  const yardSky = bindCoasterSky(scene, coaster, world, graphics);
   const yardBots = bindBotCoasters(scene, coaster, {
     coins,
     blip: (kind) => audio.blip(kind),
   });
   coaster.syncYard();
-  const wingShop = bindTowerShop(tower, {
-    blip: (kind) => audio.blip(kind),
-    onDone: (text) => {
-      showToast(text);
-      toastTimer = 1.8;
-      nextToast = null;
-    },
-  });
-  const towerAutoEl = document.querySelector("#tower-auto");
-  towerAutoEl?.addEventListener("click", () => {
-    towerAutoEl.blur();
-    tower.setAutoClimb(!tower.autoClimb);
-    towerAutoEl.setAttribute("aria-pressed", String(tower.autoClimb));
-  });
-  const towerPlaces = bindTowerPlaces(tower, {
-    onTravel: (spot) => {
-      player.respawn(spot.position, spot.heading);
-    },
-    onToast: (text) => {
-      showToast(text);
-      toastTimer = 1.8;
-      nextToast = null;
-    },
-  });
   const city = createCity(scene, { coins, graphics, quality: () => look.quality, avatar });
   const cityUi = bindCity(city, {
     coins,
@@ -559,14 +461,6 @@ async function bootGame() {
     audio.setDrip(0);
     nextToast = null;
   };
-  // In the prison you wear stripes (or your police uniform, with "Play as police" on). Only the avatar
-  // wears them: the saved look and the one other players see stay yours.
-  let prisoner = false;
-  const wearPrisoner = (on) => {
-    prisoner = on;
-    avatar.apply(on ? { ...look, outfit: PRISONER_OUTFIT.id, costume: "none" } : look);
-  };
-
   // Filled in once the HUD is bound; the room only calls back after boot has finished.
   let social = null;
   let hereIndex = course.start.index;
@@ -581,19 +475,16 @@ async function bootGame() {
     onChat: (line) => social?.addLine(line),
     onRoster: () => social?.refresh(),
   });
-  bots.setPolice(look.police);
   const online = createOnline(scene, {
     day,
     graphics,
-    // Players in the prison are all in the same place, so they see each other there and nowhere else.
     isNear: (index) => {
       if (coaster.active) return false;
-      if (index === PRISON_INDEX || escape.active) return index === PRISON_INDEX && escape.active;
       const pads = course.pads;
       return pads.length > 0 && index >= pads[0].index - 2 && index <= pads[pads.length - 1].index + 2;
     },
     onCount: (count, connected) => {
-      bots.setEnabled(connected);
+      bots.setEnabled(true);
       riders.setOnline(connected);
       showOnline(connected ? count + bots.count : count, connected);
       social?.refresh();
@@ -601,18 +492,8 @@ async function bootGame() {
     onRoster: () => social?.refresh(),
     onChat: (line) => social?.addLine(line),
     onFriended: (name) => notify(t("friends.addedYou").replace("{name}", name)),
-    onNabbed: ({ name, police, index, x, y, z }) => {
-      if (!police || index !== PRISON_INDEX || look.police || clock - nabbedAt < NABBED_COOLDOWN) return false;
-      if (Math.hypot(x - selfFoot.x, z - selfFoot.z) > NABBED_REACH || Math.abs(y - selfFoot.y) > 2) return false;
-      if (!escape.nabbed(t("toast.policeNabbed").replace("{name}", name), t("toast.keepGoing"))) return false;
-      nabbedAt = clock;
-      return true;
-    },
-    onCaught: (name) => {
-      const at = { x: selfFoot.x, y: selfFoot.y + FOOT_OFFSET, z: selfFoot.z };
-      if (escape.active && look.police) caughtOne(t("toast.nabbedName").replace("{name}", name), at);
-    },
   });
+  bots.setEnabled(true);
   // Your own chat shows over your head; your own name doesn't.
   const selfBubble = createBubble(scene, graphics);
 
@@ -627,19 +508,16 @@ async function bootGame() {
     avatar,
     syncMenuMusic,
     (song) => audio.setCourseSong(song),
+    (on) => audio.setMusic(on),
     () => {
       online.setProfile(window.__obbyPreferences?.name ?? "", look);
       player.setFlight(flightFor(look.costume));
-      escape.setPolice(look.police);
-      bots.setPolice(look.police);
-      if (prisoner) wearPrisoner(true);
     },
   );
   let aimRaise = 0;
   bindStartMenu(
     (difficulty) => {
       course.setDifficulty(difficulty);
-      escape.setDifficulty(difficulty);
     },
     (background) => {
       world.setBackdrop(background);
@@ -658,13 +536,19 @@ async function bootGame() {
       seasons[theme]?.setEnabled(true);
     },
     (mode) => startGame(mode),
+    (on) => audio.setMusic(on),
   );
   bindTitleScreen();
   syncMenuMusic();
   bindShop(() => publishLook());
   bindTouch(player);
-  const shooting = bindShoot();
   social = bindSocial({ online, bots, ui, notify, onSay: (text) => selfBubble.say(text) });
+  let coasterLock = 0;
+  let coasterLockMode = "enter";
+  let coasterGate = false;
+  // Trolls, including the full-screen live watch view, stay on the obby climb only.
+  const onObby = () =>
+    !ui.startOpen && !coaster.active && !city.active && coasterLock <= 0;
   const trolls = bindTrolls(scene, {
     course,
     bots,
@@ -674,13 +558,13 @@ async function bootGame() {
     audio,
     onCoins: showCoins,
     notify,
-    canTroll: () => !escape.active && !coaster.active && !tower.active && !city.active,
+    canTroll: onObby,
     menuOpen: () => ui.startOpen || ui.settingsOpen,
-    // Trolls on you only land out on the obby, never in a menu, a fade, a fall, a close-up, or a checkpoint dance.
+    // Trolls on you only land out on the obby, never in a menu, a fade, a fall, or a checkpoint dance.
     self: {
       ready: () =>
-        !ui.startOpen && !ui.settingsOpen && !escape.active && !coaster.active && !tower.active && !city.active &&
-        !gameOver && !closeUp && !pop.active && !plunge && lockIn <= 0 && coasterLock <= 0 && !avatar.dancing,
+        !ui.startOpen && !ui.settingsOpen && !coaster.active && !city.active &&
+        !pop.active && !plunge && coasterLock <= 0 && !avatar.dancing,
       // Standing on an easy pad: nothing springy, moving, or spinning on it. Bots leave you alone anywhere else.
       steady: () => {
         if (airTime > 0) return false;
@@ -691,21 +575,35 @@ async function bootGame() {
       foot: () => selfFoot,
       knock: (x, y, z, seconds) => player.knock(x, y, z, seconds),
       avatar,
-      // Back on your checkpoint once you've fallen to bits, the way a fall puts you back.
+      // Back on the room's floor once you've fallen to bits, the way a fall puts you back.
       respawn: () => {
         if (pop.active || plunge) return;
-        lastSafePad = checkpointPad;
-        sendHome(checkpointPad);
-        showLevel(checkpointPad.level);
+        lastSafePad = course.pads[0];
+        sendHome(course.pads[0]);
+        showLevel(course.pads[0].level);
         fallLock = 0.6;
       },
     },
+  });
+  const keySounds = bindKeySounds({
+    audio,
+    canShow: onObby,
+    menuOpen: () => ui.startOpen || ui.settingsOpen,
   });
 
   let fallLock = 0;
   let toastTimer = 0;
   let nextToast = null;
   let lastSafePad = course.start;
+  // The highest you've been since you last stood on something, to tell a fall from a hop.
+  let fallPeak = -Infinity;
+  let buttonPad = null;
+  let rowPad = null;
+  let waxStep = 0;
+  let waxToasted = false;
+  const WAX_STEP_SECONDS = 0.32;
+  let gelStep = 0;
+  const GEL_STEP_SECONDS = 0.28;
   // Set while a long fall off the course plays out: seconds left and the height it started from.
   let plunge = null;
   let airTime = 0;
@@ -716,8 +614,6 @@ async function bootGame() {
   const pop = createLavaPop(scene, avatar);
   const coinPop = createCoinPop(scene, player.camera);
   let meltHome = null;
-  // Where the lava room's lava puts you back once you've popped (position, heading).
-  let meltPrison = null;
   const pointAhead = (from) => {
     const next = from.flight?.steps[0] ?? course.pads.find((pad) => pad.index > from.index);
     if (next) guide.show(from, next);
@@ -730,165 +626,70 @@ async function bootGame() {
     pop.place({ x: spot.x, y: spot.y - FOOT_OFFSET, z: spot.z });
     pointAhead(home);
   };
-  /** Counts down the dark screen before the cell, or before the coaster yard. */
-  let lockIn = 0;
-  let coasterLock = 0;
-  let coasterLockMode = "enter";
-  let coasterGate = false;
+  /** The button dips and lights, and its platform becomes your checkpoint and where a new visit starts. */
+  function pressButton(pad) {
+    pad.button.press();
+    audio.blip("clank");
+    audio.blip("ding");
+    buttonPad = null;
+    checkpointPad = pad;
+    if (pad.level > best) {
+      best = pad.level;
+      saveBest(best);
+    }
+    saveCheckpoint(pad.level);
+    showLevel(pad.level);
+    payCheckpoint(pad.level);
+    showCoins();
+    coinPop.burst(course.standOn(pad, FOOT_OFFSET));
+    if (pad.level !== COASTER_LEVEL) {
+      avatar.dance(look.dance);
+      online.dance(look.dance);
+    }
+    const last = pad.level >= course.lastLevel;
+    showToast(t("toast.checkpointButton").replace("{n}", String(pad.level)));
+    toastTimer = 1.8;
+    nextToast = last ? t("toast.courseEnd") : null;
+    if (pad.level === COASTER_LEVEL) {
+      beginCoasterFade("enter");
+      const purse = grantCoasterPurse(coins);
+      if (purse) {
+        coinPop.burst(course.standOn(pad, FOOT_OFFSET));
+        audio.blip("ding");
+      }
+      showToast(t("toast.coaster"));
+      toastTimer = 2.2;
+      nextToast = purse ? t("toast.coasterPurse") : t("toast.coasterHint");
+    } else if (!last) pointAhead(pad);
+  }
   const showLevel = (level) => {
     levelEl.textContent = String(level);
-    showEscape(level);
-  };
-  /** Puts you in Capybara Prison at checkpoint `at` (50, 75, 80, or 90). `again` is a visit from the main menu that should not move the climb. */
-  const enterEscape = (at, again = false) => {
-    // A coaster fade or an active yard ride would put you back on the cart the same frame, so the
-    // prison never stays on screen. Leave the yard first; the saved track and coins stay put.
-    coasterLock = 0;
-    if (coaster.active) coaster.leave();
-    wingShop.close();
-    if (tower.active) tower.leave();
-    if (city.active) leaveCity();
-    const spot = escape.enter(at, { again });
-    nabCount = 0;
-    nabCountEl.textContent = "0";
-    bots.setPrison(escape.botPlan(), checkpointPad.index);
-    guide.hide();
-    avatar.stopDance();
-    endCloseUp();
-    plunge = null;
-    meltHome = null;
-    meltPrison = null;
-    lastSafePad = checkpointPad;
-    player.respawn(spot.position, spot.heading);
-    showLevel(at);
   };
   /**
-   * Out through the prison gate onto the level-100 checkpoint, which then lets you out as usual.
-   * A main-menu visit goes back to your own checkpoint instead, so it never skips the climb.
-   */
-  const leaveEscape = () => {
-    const again = escape.replay;
-    leavePrisonQuiet();
-    const exit = course.pads.find((pad) => pad.role === "checkpoint" && pad.level === FREEDOM_LEVEL);
-    lastSafePad = checkpointPad;
-    sendHome(again || checkpointPad.level >= FREEDOM_LEVEL || !exit ? checkpointPad : exit);
-    showLevel(checkpointPad.level);
-    if (again) {
-      showToast(t("toast.escaped"));
-      toastTimer = 2.4;
-      nextToast = t("toast.backToObby");
-    }
-  };
-  /** Steps out of the prison without moving you. The caller decides where you stand next. */
-  function leavePrisonQuiet() {
-    if (!escape.active) return;
-    escape.leave();
-    bots.setPrison(null, checkpointPad.index);
-    armGameOver = false;
-    hideGameOver();
-    endCloseUp();
-    player.setSpeedBoost(1);
-    showLevel(checkpointPad.level);
-  }
-  // The caught close-up looks through its own camera for a second, so the follow camera can't move
-  // it. You're hidden meanwhile (your name tag follows the avatar), so nothing of yours blocks the face.
-  // The game over screen comes up as that close-up ends, and stays until you continue.
-  const closeUpCamera = new FreeCamera("closeUpCamera", new Vector3(), scene);
-  closeUpCamera.minZ = 0.05;
-  closeUpCamera.fov = 0.7;
-  let closeUp = false;
-  function startCloseUp(eye, target) {
-    closeUpCamera.position.copyFrom(eye);
-    closeUpCamera.setTarget(target);
-    scene.activeCamera = closeUpCamera;
-    closeUp = true;
-    avatar.root.setEnabled(false);
-    selfBubble.setShown(false);
-    audio.setWalking(false);
-  }
-  function endCloseUp() {
-    if (!closeUp) return;
-    closeUp = false;
-    scene.activeCamera = player.camera;
-    avatar.root.setEnabled(true);
-    selfBubble.setShown(true);
-  }
-  /** Where a saved prison run should resume. A visit from the menu always starts in the cell. */
-  function prisonMenuLevel() {
-    if (best < PRISON_LEVEL || best >= FREEDOM_LEVEL) return PRISON_LEVEL;
-    return [BOSS_LEVEL, VENDING_LEVEL, KILLER_LEVEL, LAVA_LEVEL].find((level) => best >= level) ?? PRISON_LEVEL;
-  }
-  /**
-   * Main menu picks. Obby returns to the climb. Prison, the roller coaster, and the tower
+   * Main menu picks. Obby returns to the climb. The roller coaster and the city
    * are their own games: a visit does not skip the climb.
    */
   function startGame(mode) {
     if (mode === "city") {
-      if (city.active && coasterLock <= 0 && lockIn <= 0) return;
+      if (city.active && coasterLock <= 0) return;
       if (coasterLock > 0) {
         coasterLock = 0;
         fadeEl.classList.remove("is-on");
       }
-      if (lockIn > 0) {
-        lockIn = 0;
-        fadeEl.classList.remove("is-on");
-      }
       if (coaster.active) coaster.leave();
-      if (escape.active) leavePrisonQuiet();
-      wingShop.close();
-      if (tower.active) tower.leave();
       const spot = city.enter();
       plunge = null;
       meltHome = null;
-      meltPrison = null;
       guide.hide();
       avatar.stopDance();
-      endCloseUp();
       player.respawn(spot.position, spot.heading);
       showToast(t("toast.cityWelcome"));
       toastTimer = 2.4;
       nextToast = t("toast.cityHint");
       return;
     }
-    if (mode === "tower") {
-      if (tower.active && coasterLock <= 0 && lockIn <= 0) return;
-      if (coasterLock > 0) {
-        coasterLock = 0;
-        fadeEl.classList.remove("is-on");
-      }
-      if (lockIn > 0) {
-        lockIn = 0;
-        fadeEl.classList.remove("is-on");
-      }
-      if (coaster.active) coaster.leave();
-      if (escape.active) leavePrisonQuiet();
-      if (city.active) leaveCity();
-      const spot = tower.enter();
-      plunge = null;
-      meltHome = null;
-      meltPrison = null;
-      guide.hide();
-      avatar.stopDance();
-      endCloseUp();
-      player.respawn(spot.position, spot.heading);
-      showToast(t("toast.towerWelcome"));
-      toastTimer = 2.2;
-      nextToast = t("toast.towerHint");
-      return;
-    }
-    if (mode === "prison") {
-      if (escape.active || lockIn > 0) return;
-      if (coasterLock > 0) {
-        coasterLock = 0;
-        fadeEl.classList.remove("is-on");
-      }
-      if (coaster.active) coaster.leave();
-      const again = best < PRISON_LEVEL || best >= FREEDOM_LEVEL;
-      enterEscape(prisonMenuLevel(), again);
-      return;
-    }
     if (mode === "coaster") {
-      // The menu button is its own visit, like the tower and the city. Level 150 still walks you in and pays the purse.
+      // The menu button is its own visit, like the city. Level 150 still walks you in and pays the purse.
       if (coaster.active && coasterLock <= 0) return;
       if (coasterLock > 0) {
         const leaving = coasterLockMode === "leave";
@@ -896,21 +697,11 @@ async function bootGame() {
         fadeEl.classList.remove("is-on");
         if (coaster.active && leaving) return;
       }
-      if (lockIn > 0) {
-        lockIn = 0;
-        fadeEl.classList.remove("is-on");
-      }
-      wingShop.close();
-      if (tower.active) tower.leave();
       beginCoasterFade("enter");
       return;
     }
     tutorial.offer();
     if (tutorial.claimClimb()) pointAhead(course.start);
-    if (lockIn > 0) {
-      lockIn = 0;
-      fadeEl.classList.remove("is-on");
-    }
     if (coasterLock > 0 && coasterLockMode !== "leave") {
       coasterLock = 0;
       fadeEl.classList.remove("is-on");
@@ -919,32 +710,17 @@ async function bootGame() {
       beginCoasterFade("leave");
       return;
     }
-    if (tower.active) {
-      wingShop.close();
-      tower.leave();
-      lastSafePad = checkpointPad;
-      sendHome(checkpointPad);
-      showLevel(checkpointPad.level);
-      return;
-    }
     if (city.active) {
       leaveCity();
       lastSafePad = checkpointPad;
       sendHome(checkpointPad);
       showLevel(checkpointPad.level);
-      return;
     }
-    if (!escape.active) return;
-    // Quitting a visit goes home quietly. Finishing through the gate still uses leaveEscape.
-    leavePrisonQuiet();
-    lastSafePad = checkpointPad;
-    sendHome(checkpointPad);
   }
   function beginCoasterFade(mode) {
-    if (coasterLock > 0 || lockIn > 0) return;
+    if (coasterLock > 0) return;
     if (mode === "enter" && coaster.active) return;
     if (mode === "leave" && !coaster.active) return;
-    if (escape.active && mode !== "enter") return;
     coasterLockMode = mode;
     coasterLock = LOCK_SECONDS;
     fadeEl.classList.add("is-on");
@@ -953,14 +729,10 @@ async function bootGame() {
     guide.hide();
     yardShop.close();
     yardUpgrades.close();
-    wingShop.close();
     syncMenuMusic();
-    if (tower.active) tower.leave();
     if (city.active) leaveCity();
   }
   function finishCoasterFade() {
-    // The cell fade owns the screen. Don't drop the player in the yard over it.
-    if (lockIn > 0) return;
     fadeEl.classList.remove("is-on");
     if (coasterLockMode === "leave") {
       coaster.leave();
@@ -971,7 +743,6 @@ async function bootGame() {
       nextToast = null;
       return;
     }
-    if (escape.active) leavePrisonQuiet();
     const spot = coaster.enter();
     plunge = null;
     meltHome = null;
@@ -981,7 +752,7 @@ async function bootGame() {
     nextToast = t("toast.coasterHint");
   }
   function doAction() {
-    if (gameOver || yardShop.open || yardUpgrades.open || yardBots.open || wingShop.open || cityUi.open || cityWarp.blocking || ui.settingsOpen || ui.startOpen || coasterLock > 0) return;
+    if (yardShop.open || yardUpgrades.open || yardBots.open || cityUi.open || cityWarp.blocking || ui.settingsOpen || ui.startOpen || coasterLock > 0) return;
     if (city.active) {
       const done = city.act();
       if (done?.spot) {
@@ -994,17 +765,6 @@ async function bootGame() {
         nextToast = done.next ?? null;
       }
       if (done) audio.blip(done.sound ?? "clank");
-      return;
-    }
-    if (tower.active) {
-      if (tower.action === "wings") {
-        towerPlaces.close();
-        wingShop.show();
-      }
-      return;
-    }
-    if (escape.active) {
-      escape.act();
       return;
     }
     if (coaster.active) {
@@ -1028,7 +788,7 @@ async function bootGame() {
       return;
     }
     if (coasterGate) beginCoasterFade("enter");
-    else escape.act();
+    else if (buttonPad) pressButton(buttonPad);
   }
   window.addEventListener("keydown", (event) => {
     const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
@@ -1049,44 +809,20 @@ async function bootGame() {
   });
   let actionShown = null;
   let actionItemShown = null;
-  let sodaShown = false;
-  let keyShown = false;
-  let nabShown = false;
   let hintTimer = 9;
   let clock = 0;
-  /** Where you stood last frame, to check a police player is really next to you when they say they caught you. */
+  /** Where you stood last frame, for trolls and other checks that need your feet. */
   const selfFoot = new Vector3();
-  let nabbedAt = -Infinity;
-  /** Prisoners you've caught as police since you came into the prison. */
-  let nabCount = 0;
-  const caughtOne = (text, position) => {
-    nabCount += 1;
-    nabCountEl.textContent = String(nabCount);
-    earnCoins(coins, NAB_COINS);
-    showCoins();
-    coinPop.burst(position);
-    audio.blip("thump");
-    showToast(text);
-    toastTimer = 1.8;
-    nextToast = t("toast.nabCoins").replace("{n}", String(NAB_COINS));
-  };
-  let fightShown = "";
   showLevel(course.start.level);
-  if (isPrisonLevel(best)) {
-    const at = [BOSS_LEVEL, VENDING_LEVEL, KILLER_LEVEL, LAVA_LEVEL].find((level) => best >= level) ?? PRISON_LEVEL;
-    enterEscape(at);
-    if (at !== PRISON_LEVEL) {
-      showToast(`Level ${at}`);
-      toastTimer = 2.4;
-    }
-  } else if (best >= COASTER_LEVEL && coaster.wasHere()) {
+  if (best >= COASTER_LEVEL && coaster.wasHere()) {
     const spot = coaster.enter();
     player.respawn(spot.position, spot.heading);
   }
-  if (showDebug) window.__obby = { scene, course, player, world, audio, pop, coins, coinPop, online, bots, riders, graphics, seasons, prison, escape, coaster, tower, city, yardUpgrades, yardBots, shopkeepers, enterEscape, enterCoaster: () => beginCoasterFade("enter") };
+  if (showDebug) window.__obby = { scene, course, player, world, audio, pop, coins, coinPop, online, bots, riders, graphics, seasons, coaster, city, yardUpgrades, yardBots, shopkeepers, enterCoaster: () => beginCoasterFade("enter") };
 
   const wake = () => {
     audio.unlock().catch((error) => console.warn("Audio unlock failed", error));
+    if (!audio.musicOn) audio.setMusic(false);
     document.body.classList.add("sound-on");
     if (!ui.settingsOpen) hintEl.textContent = hintCopy();
   };
@@ -1109,9 +845,10 @@ async function bootGame() {
         parkedCourse.push(mesh);
         mesh.setEnabled(false);
       };
+      hide(course.room?.mesh);
       for (const pad of course.pads) {
         hide(pad.mesh);
-        for (const hazard of pad.hazards) for (const mesh of hazard.meshes) hide(mesh);
+        for (const hazard of pad.hazards ?? []) for (const mesh of hazard.meshes) hide(mesh);
       }
       for (const flight of course.flights) for (const mesh of flight.meshes) hide(mesh);
       return;
@@ -1132,49 +869,31 @@ async function bootGame() {
     clock += dt;
     fallLock = Math.max(0, fallLock - dt);
     if (pop.active) player.easeFall(pop.phase === "boom" ? 0 : 0.5);
-    if (lockIn > 0) {
-      lockIn -= dt;
-      if (lockIn <= 0) {
-        enterEscape(PRISON_LEVEL);
-        fadeEl.classList.remove("is-on");
-      }
-    }
     if (coasterLock > 0) {
       coasterLock -= dt;
       if (coasterLock <= 0) finishCoasterFade();
     }
-    const allowInput = !gameOver && !ui.settingsOpen && !ui.startOpen && !yardShop.open && !yardUpgrades.open && !yardBots.open && !wingShop.open && !cityUi.open && !cityWarp.blocking && !avatar.dancing && !pop.active && lockIn <= 0 && coasterLock <= 0 && !closeUp && !trolls.holding;
-    // On the prison zipline you hang from the handle: no steering until it lets go.
+    const allowInput = !ui.settingsOpen && !ui.startOpen && !yardShop.open && !yardUpgrades.open && !yardBots.open && !cityUi.open && !cityWarp.blocking && !avatar.dancing && !pop.active && coasterLock <= 0 && !trolls.holding && !keySounds.holding;
     // On your coaster the car carries you out along the track, then lets you off at the end.
-    const holdRide = ui.settingsOpen || ui.startOpen || yardShop.open || yardUpgrades.open || yardBots.open || wingShop.open || cityUi.open || cityWarp.blocking;
-    const towerHold = holdRide || avatar.dancing || pop.active || gameOver || closeUp || lockIn > 0 || coasterLock > 0;
-    const towerJump = tower.climbing && !towerHold && player.consumeJump();
-    const towerMove = !plunge && !escape.active && !coaster.active && tower.active
-      ? tower.ride(dt, { stickY: player.stick.y, jump: towerJump, hold: towerHold, auto: tower.autoClimb })
-      : null;
-    if (towerMove?.drop) player.respawn(towerMove.drop.position, towerMove.drop.heading);
+    const holdRide = ui.settingsOpen || ui.startOpen || yardShop.open || yardUpgrades.open || yardBots.open || cityUi.open || cityWarp.blocking;
+    const rideHold = holdRide || avatar.dancing || pop.active || coasterLock > 0;
     const cityRide = !plunge && city.active
-      ? city.drive(dt, { hold: towerHold, stickX: player.stick.x, stickY: player.stick.y })
+      ? city.drive(dt, { hold: rideHold, stickX: player.stick.x, stickY: player.stick.y })
       : null;
-    const escapeRide = plunge ? null : escape.ride(dt, holdRide);
-    const coasterRide = plunge || escapeRide || escape.active ? null : coaster.ride(dt, holdRide);
-    const liftRide = coasterRide || plunge || escapeRide || escape.active ? null : coaster.elevator(dt, holdRide);
-    const ride = escapeRide ?? coasterRide ?? liftRide;
+    const coasterRide = plunge ? null : coaster.ride(dt, holdRide);
+    const liftRide = coasterRide || plunge ? null : coaster.elevator(dt, holdRide);
+    const ride = coasterRide ?? liftRide;
     const frame = plunge
       ? player.plunge(dt)
       : ride
         ? player.carry(dt, ride.position, ride.heading)
         : cityRide
           ? player.carry(dt, cityRide.position, cityRide.heading, cityRide.camera)
-          : towerMove?.carry
-            ? player.carry(dt, towerMove.carry.position, towerMove.carry.heading)
-            : player.update(dt, allowInput);
+          : player.update(dt, allowInput);
     const standing = frame.grounded ? frame.pad : null;
     airTime = frame.grounded ? 0 : airTime + dt;
-    // In the prison the course keeps itself around the gate checkpoint.
-    const inEscape = escape.active;
-    const parked = inEscape || coaster.active || tower.active || city.active;
-    // The climb sits far from the city, tower, and coaster, but its pads still get walked every frame.
+    const parked = coaster.active || city.active;
+    // The climb sits far from the city and coaster, but its pads still get walked every frame.
     parkCourse(parked);
     // Moving pads and hazards run on the wall clock, so online players see them in step
     // and we can skip stepping them while in another area.
@@ -1186,34 +905,59 @@ async function bootGame() {
       });
     }
     const here = frame.pad ?? lastSafePad;
-    hereIndex = !inEscape && Number.isFinite(here.index) ? here.index : lastSafePad.index;
+    hereIndex = Number.isFinite(here.index) ? here.index : lastSafePad.index;
     const drop = plunge ? plunge.fromY - frame.position.y : 0;
-    const viewLevel = tower.active || city.active ? 6 : coaster.active ? Math.max(COASTER_LEVEL, hereIndex / PADS_PER_LEVEL + 1) : hereIndex / PADS_PER_LEVEL + 1;
-    player.camera.maxZ = tower.active ? 4800 : 1400;
-    yardSky.sync(coaster.active || tower.active);
+    const viewLevel = city.active ? 6 : coaster.active ? Math.max(COASTER_LEVEL, hereIndex / PADS_PER_LEVEL + 1) : hereIndex / PADS_PER_LEVEL + 1;
+    player.camera.maxZ = 1400;
+    yardSky.sync(coaster.active);
     const cover = world.update(clock, dt, frame.position, viewLevel, drop, parked);
     // High up the skyline is below you, so stop tipping the view toward the horizon.
     player.setAimRaise(aimRaise * (1 - smoothstep(8, 120, world.altitude)));
     graphics.update(clock, cover);
-    if (inEscape) {
-      // Indoors: the walls are close and pale, so ease off the sun and the bloom.
-      graphics.sun.intensity *= 0.62;
-      graphics.pipeline.bloomWeight *= 0.45;
-    } else if (coaster.active) {
+    if (coaster.active) {
       // The yard is pastel in full sun: soften both so it doesn't flare white.
       graphics.sun.intensity *= 0.7;
       graphics.pipeline.bloomWeight *= 0.5;
-    } else if (tower.active) {
-      graphics.sun.intensity *= 0.62;
-      graphics.pipeline.bloomWeight *= 0.28;
     } else if (city.active) {
       graphics.sun.intensity *= city.indoors ? 0.6 : 0.78;
       graphics.pipeline.bloomWeight *= 0.4;
     }
     for (const season of Object.values(seasons)) season.update(clock, dt, frame.position, player.camera, cover, world.space);
-    yardSky.finish(coaster.active || tower.active, clock);
-    prison.update(clock);
+    yardSky.finish(coaster.active, clock);
     audio.setWalking(frame.walking && !(frame.wading > 0.25));
+    audio.keyWalk(frame.walking && !parked && standing?.keys, standing);
+    // Each butter in the start row squishes as you walk onto it, and a waxed one crunches with every step.
+    const rowUnder = frame.grounded && !parked && frame.pad?.row ? frame.pad : null;
+    waxStep = Math.max(0, waxStep - dt);
+    if (rowUnder) {
+      const steppedOn = rowUnder !== rowPad && !frame.justLanded;
+      const stomp = Boolean(rowUnder.wax) && frame.walking && waxStep <= 0;
+      if (steppedOn || stomp) {
+        rowUnder.kick(rowUnder.wax ? 0.32 : 0.45);
+        audio.crunch(rowUnder, rowUnder.wax ? 4 : 5);
+      }
+      if (rowUnder.wax && (steppedOn || stomp || frame.justLanded)) {
+        rowUnder.wax.crunch(frame.foot);
+        waxStep = WAX_STEP_SECONDS;
+        if (!waxToasted) {
+          waxToasted = true;
+          showToast(t("toast.wax"));
+          toastTimer = 1.8;
+          nextToast = null;
+        }
+      }
+    }
+    // A frame over the gap between two sticks keeps the last one, so it doesn't count as a fresh step.
+    if (frame.pad || !frame.grounded) rowPad = rowUnder;
+    // Walking on a NeeDoh squelches it down with every step.
+    const gelUnder = frame.grounded && !parked && frame.pad?.gel ? frame.pad : null;
+    gelStep = Math.max(0, gelStep - dt);
+    if (gelUnder && frame.walking && gelStep <= 0) {
+      gelUnder.kick(0.16);
+      audio.crunch(gelUnder, 3);
+      gelStep = GEL_STEP_SECONDS;
+    }
+    keySounds.sync();
     if (city.active) swimFx.update(dt, frame);
     avatar.update(dt, {
       x: frame.foot.x,
@@ -1222,11 +966,10 @@ async function bootGame() {
       sink: standing ? standing.sink : 0,
       facing: frame.facing,
       faceAngle: player.inHead ? undefined : Math.atan2(player.camera.position.x - frame.foot.x, player.camera.position.z - frame.foot.z),
-      airborne: coasterRide || liftRide || towerMove?.carry || cityRide ? false : frame.airborne,
+      airborne: coasterRide || liftRide || cityRide ? false : frame.airborne,
       trick: frame.trick,
       trickP: frame.trickP,
       flying: frame.flying,
-      hanging: Boolean(escapeRide),
       swimming: Boolean(frame.swimming && frame.swimMoving),
       treading: Boolean(frame.swimming && !frame.swimMoving),
       climbing: frame.climbing || 0,
@@ -1258,11 +1001,11 @@ async function bootGame() {
       flying: frame.flying,
       trick: frame.trick,
       trickP: frame.trickP,
-      index: inEscape ? PRISON_INDEX : hereIndex,
-      away: ui.startOpen || coaster.active || tower.active || city.active,
+      index: hereIndex,
+      away: ui.startOpen || coaster.active || city.active,
     });
     online.update(dt, player.camera, clock);
-    bots.update(dt, player.camera, clock, hereIndex, frame.foot);
+    bots.update(dt, player.camera, clock, hereIndex);
     const headTop = frame.foot.y - (standing ? standing.sink : 0) + avatar.height;
     selfBubble.update(dt, frame.foot.x, headTop + BUBBLE_LIFT, frame.foot.z);
 
@@ -1273,84 +1016,40 @@ async function bootGame() {
       meltHome = null;
       sendHome(home);
       fallLock = 0.6;
-    } else if (lavaCue === "done" && meltPrison) {
-      const { position, heading } = meltPrison;
-      meltPrison = null;
-      player.respawn(position, heading);
-      pop.place({ x: position.x, y: position.y - FOOT_OFFSET, z: position.z });
     }
 
     graphics.sun.position.set(frame.position.x + 8, frame.position.y + 18, frame.position.z - 6);
     graphics.sun.setDirectionToTarget(frame.position);
 
-    // The prison's own floors aren't pads; escape.js looks after falls and catches in there.
-    const coursePad = inEscape || coaster.active || tower.active || city.active ? null : frame.pad;
-    if (frame.grounded && coursePad && coursePad.index < checkpointPad.index && !pop.active && fallLock <= 0) {
-      fallLock = 0.6;
-      lastSafePad = checkpointPad;
-      sendHome(checkpointPad);
-      showToast(t("toast.backToLevel"));
-      toastTimer = 1.4;
-      nextToast = t("toast.keepGoing");
-    } else if (frame.grounded && coursePad && isSafe(coursePad)) {
-      lastSafePad = coursePad;
+    const coursePad = coaster.active || city.active ? null : frame.pad;
+    // A fall in the room just lands you lower down, or back on the floor to climb again.
+    if (!frame.grounded) fallPeak = Math.max(fallPeak, frame.position.y);
+    else {
+      if (coursePad && coursePad === course.pads[0] && fallPeak - frame.position.y > FLOOR_FALL) {
+        coursePad.kick(1);
+        showToast(t("toast.backToFloor"));
+        toastTimer = 1.8;
+        nextToast = null;
+        pointAhead(coursePad);
+      }
+      fallPeak = -Infinity;
+      if (coursePad && isSafe(coursePad)) lastSafePad = coursePad;
     }
     if (frame.grounded && frame.pad && guide.pad && frame.pad !== guide.pad) guide.hide();
 
-    if (plunge) {
-      plunge.left -= dt;
-      if (plunge.left <= 0) {
-        plunge = null;
-        fallLock = 0.6;
-        sendHome(lastSafePad.removed ? checkpointPad : lastSafePad);
-        showToast(t("toast.backToLevel"));
-        toastTimer = 1.4;
-        nextToast = t("toast.keepGoing");
-      }
-    } else if (!inEscape && !coaster.active && !tower.active && !city.active && !pop.active && fallLock <= 0) {
-      const burned = frame.foot.y < world.seaY + 0.15 || course.lavaBurn(frame.position);
-      // Up high the sea is far below, so dropping past the course floor counts as the fall.
-      const dropped = !burned && course.lava.y > world.seaY + 0.5 && frame.foot.y < course.lava.y;
-      const bonked = !burned && !dropped && course.hazardHit(frame.position);
-      if (dropped) {
-        plunge = { left: Math.max(MIN_PLUNGE_SECONDS, FALL_SECONDS - airTime), fromY: frame.position.y };
-        guide.hide();
+    // The room's walls and floor catch every fall, so reaching the sea means you got out somehow. Back to the floor.
+    if (!coaster.active && !city.active && !pop.active && fallLock <= 0) {
+      if (frame.foot.y < world.seaY + 0.15 && pop.begin()) {
+        meltHome = course.pads[0];
         avatar.stopDance();
         audio.scream();
         audio.setWalking(false);
-        showToast(t("toast.falling"));
-        toastTimer = 2.2;
-        nextToast = null;
-      } else if (burned || bonked) {
-        const home = lastSafePad.removed ? checkpointPad : lastSafePad;
-        if (burned && pop.begin()) {
-          meltHome = home;
-          avatar.stopDance();
-          audio.scream();
-          audio.setWalking(false);
-          showToast(t("toast.tooHot"));
-          toastTimer = 1.6;
-          nextToast = t("toast.keepGoing");
-        } else if (!burned) {
-          fallLock = 0.6;
-          // The pad may be moving, so ask for its current top.
-          sendHome(home);
-          showToast(t("toast.ouch"));
-          toastTimer = 0.9;
-          nextToast = t("toast.keepGoing");
-        }
+        showToast(t("toast.tooHot"));
+        toastTimer = 1.6;
+        nextToast = t("toast.keepGoing");
       }
     }
-    if (!escape.active && tower.active && !pop.active && coasterLock <= 0 && fallLock <= 0 && frame.foot.y < tower.fallY) {
-      fallLock = 0.6;
-      const spot = tower.spawn();
-      avatar.stopDance();
-      player.respawn(spot.position, spot.heading);
-      showToast(t("toast.towerFell"));
-      toastTimer = 1.4;
-      nextToast = null;
-    }
-    if (!escape.active && city.active && !pop.active && coasterLock <= 0 && fallLock <= 0 && frame.foot.y < city.fallY) {
+    if (city.active && !pop.active && coasterLock <= 0 && fallLock <= 0 && frame.foot.y < city.fallY) {
       fallLock = 0.6;
       const spot = city.spawn();
       avatar.stopDance();
@@ -1359,7 +1058,7 @@ async function bootGame() {
       toastTimer = 1.4;
       nextToast = null;
     }
-    if (!escape.active && coaster.active && !coaster.riding && !pop.active && coasterLock <= 0 && fallLock <= 0 && frame.foot.y < coaster.fallY) {
+    if (coaster.active && !coaster.riding && !pop.active && coasterLock <= 0 && fallLock <= 0 && frame.foot.y < coaster.fallY) {
       fallLock = 0.6;
       const spot = coaster.spawn();
       avatar.stopDance();
@@ -1370,59 +1069,10 @@ async function bootGame() {
     }
     guide.update(dt, clock);
 
-    if (frame.grounded && coursePad?.role === "checkpoint" && coursePad.index > checkpointPad.index) {
-      checkpointPad = coursePad;
-      const level = coursePad.level;
-      const firstTime = level > best;
-      showLevel(level);
-      if (firstTime) {
-        best = level;
-        saveBest(best);
-      }
-      payCheckpoint(level);
-      if (level !== PRISON_LEVEL && level !== COASTER_LEVEL) {
-        avatar.dance(look.dance);
-        online.dance(look.dance);
-      }
-      if (level === PRISON_LEVEL) {
-        // The screen goes dark and you wake up in the cell (see enterEscape).
-        lockIn = LOCK_SECONDS;
-        fadeEl.classList.add("is-on");
-        audio.setWalking(false);
-      } else if (level === COASTER_LEVEL) {
-        beginCoasterFade("enter");
-        const purse = grantCoasterPurse(coins);
-        if (purse) {
-          coinPop.burst(frame.position);
-          audio.blip("ding");
-        }
-        showToast(t("toast.coaster"));
-        toastTimer = 2.2;
-        nextToast = purse ? t("toast.coasterPurse") : t("toast.coasterHint");
-      } else if (level === FREEDOM_LEVEL) {
-        const lines = [t("toast.escaped")];
-        if (firstTime) {
-          earnCoins(coins, ESCAPE_COINS);
-          lines.push(t("toast.escapeBonus").replace("{n}", String(ESCAPE_COINS)));
-        }
-        lines.push(t("toast.backToObby"));
-        pointAhead(coursePad);
-        showToast(lines[0]);
-        toastTimer = 2.4;
-        nextToast = lines.slice(1).join(" ") || null;
-      } else {
-        showToast(`Level ${level}`);
-        toastTimer = 1.6;
-        nextToast = null;
-      }
-      showCoins();
-      coinPop.burst(frame.position);
-    }
+    // A checkpoint floor only becomes your checkpoint once its button is pressed.
+    buttonPad = frame.grounded && coursePad?.button && coursePad.index > checkpointPad.index ? coursePad : null;
+    if (buttonPad?.button.covers(frame.foot) && !ui.startOpen) pressButton(buttonPad);
 
-    // Stripes only inside the prison, and not on the title or start menu. Leaving, a course
-    // respawn, or pressing Play from the menu puts your own look back. The saved look is never the stripes.
-    const wearStripes = escape.active && !ui.startOpen;
-    if (wearStripes !== prisoner) wearPrisoner(wearStripes);
     for (const event of coaster.update(dt, frame.foot, clock)) {
       if (event.type === "paid") {
         earnCoins(coins, RIDE_PAY);
@@ -1433,7 +1083,7 @@ async function bootGame() {
         toastTimer = 1.8;
         nextToast = null;
         yardUpgrades.cheer();
-      } else if (event.type === "move" && !escape.active) {
+      } else if (event.type === "move") {
         avatar.stopDance();
         player.respawn(event.position, event.heading);
       }
@@ -1446,46 +1096,6 @@ async function bootGame() {
       showToast(t("toast.coasterRider").replace("{n}", RIDE_PAY.toLocaleString("en-US")));
       toastTimer = 1.8;
       nextToast = null;
-    }
-    if ((ui.startOpen || ui.settingsOpen) && wingShop.open) wingShop.close();
-    if (ui.startOpen || ui.settingsOpen) towerPlaces.close();
-    const showTower = tower.active && !ui.startOpen;
-    towerPayEl.hidden = !showTower;
-    towerMapEl.hidden = !showTower;
-    towerHudEl.hidden = !showTower;
-    if (showTower) {
-      towerPurseEl.textContent = tower.coins.toLocaleString("en-US");
-      towerPayAmount.textContent = tower.quote(frame.foot.y).toLocaleString("en-US");
-      towerWinsEl.textContent = t("tower.wins").replace("{n}", String(tower.wins));
-      const place = PLACES.find((spec) => spec.id === tower.placeId) ?? PLACES[0];
-      towerMapEl.dataset.place = place.id;
-      towerMapPlace.textContent = t(place.nameKey);
-      towerMapHeight.textContent = t("tower.meters").replace("{n}", String(Math.round(tower.climbed(frame.foot.y))));
-      towerMapYou.style.bottom = `${Math.round(tower.climbProgress(frame.foot.y) * 100)}%`;
-      if (towerAutoEl && towerAutoEl.getAttribute("aria-pressed") !== String(tower.autoClimb)) {
-        towerAutoEl.setAttribute("aria-pressed", String(tower.autoClimb));
-      }
-      const noteKey = tower.climbing ? "tower.jumpNow" : "tower.jumpHint";
-      if (towerPayNote.dataset.key !== noteKey) {
-        towerPayNote.dataset.key = noteKey;
-        towerPayNote.textContent = t(noteKey);
-      }
-    }
-    for (const event of tower.scan(tower.active ? frame.foot : null, frame.facing, clock, holdRide || !tower.active)) {
-      if (event.type === "paid") {
-        coinPop.burst(event.position);
-        audio.blip("ding");
-        showToast(t("toast.towerPay").replace("{n}", event.amount.toLocaleString("en-US")));
-        toastTimer = 1.6;
-        nextToast = null;
-      } else if (event.type === "win") {
-        coinPop.burst(frame.position);
-        audio.blip("ding");
-        avatar.dance(look.dance);
-        showToast(t("toast.towerWin").replace("{n}", String(event.wins)));
-        toastTimer = 2.4;
-        nextToast = null;
-      }
     }
     for (const event of city.update(dt, clock, { foot: frame.foot, hold: holdRide })) {
       if (event.type === "paid") {
@@ -1516,83 +1126,9 @@ async function bootGame() {
     yardBots.tick(dt);
     yardUpgrades.tick(dt, clock, ui.startOpen || ui.settingsOpen || yardShop.open || yardBots.open);
     syncMenuMusic();
-    coasterGate = !escape.active && !coaster.active && frame.grounded && coursePad?.role === "checkpoint" && coursePad.level === COASTER_LEVEL;
-    const menus = ui.startOpen || ui.settingsOpen || yardShop.open || yardUpgrades.open || yardBots.open || wingShop.open || cityUi.open || cityWarp.blocking;
-    if (shooting.take() && !menus && !gameOver) escape.shoot();
-    const escapeEvents = escape.update(dt, clock, {
-      foot: frame.foot,
-      position: frame.position,
-      pad: frame.pad,
-      grounded: frame.grounded,
-      facing: frame.facing,
-      hold: gameOver || menus || avatar.dancing || lockIn > 0 || coasterLock > 0,
-    });
-    for (const event of escapeEvents) {
-      if (event.type === "toast") {
-        showToast(event.text);
-        toastTimer = event.time;
-        nextToast = event.next;
-      } else if (event.type === "closeUp") {
-        startCloseUp(event.eye, event.target);
-        armGameOver = true;
-      } else if (event.type === "closeUpEnd") {
-        endCloseUp();
-        if (armGameOver) {
-          armGameOver = false;
-          showGameOver();
-        }
-      } else if (event.type === "respawn") {
-        endCloseUp();
-        avatar.stopDance();
-        player.respawn(event.position, event.heading);
-        pop.place({ x: event.position.x, y: event.position.y - FOOT_OFFSET, z: event.position.z });
-      } else if (event.type === "checkpoint") {
-        showLevel(event.level);
-        // A menu visit before the climb reaches the prison must not skip you ahead.
-        if (event.level > best && !(escape.replay && best < PRISON_LEVEL)) {
-          best = event.level;
-          saveBest(best);
-        }
-        payCheckpoint(event.level);
-        showCoins();
-        coinPop.burst(frame.position);
-        avatar.dance(look.dance);
-        online.dance(look.dance);
-        showToast(`Level ${event.level}`);
-        toastTimer = 1.6;
-        nextToast = event.text;
-      } else if (event.type === "soda") {
-        // Short on coins? The machine gives you one anyway.
-        const paid = spendCoins(coins, SODA_PRICE);
-        if (paid) showCoins();
-        player.setSpeedBoost(SODA_SPEED, Infinity);
-        const speedy = t("toast.sodaBought");
-        showToast(paid ? speedy : t("toast.sodaFree"));
-        toastTimer = 2;
-        nextToast = paid ? null : speedy;
-        audio.blip("thump");
-      } else if (event.type === "sodaEnd") {
-        player.setSpeedBoost(1);
-        sodaShown = false;
-        sodaStat.hidden = true;
-      } else if (event.type === "lava") {
-        avatar.stopDance();
-        audio.scream();
-        audio.setWalking(false);
-        showToast(t("toast.tooHot"));
-        toastTimer = 1.6;
-        nextToast = t("toast.backToLava");
-        if (pop.begin()) meltPrison = { position: event.position, heading: event.heading };
-        else player.respawn(event.position, event.heading);
-      } else if (event.type === "zipGrab") {
-        bots.cueChase();
-      } else if (event.type === "nab") {
-        caughtOne(t("toast.nabbed"), event.position);
-      } else if (event.type === "free") {
-        leaveEscape();
-      }
-    }
-    const action = menus || coasterLock > 0 ? null : escape.active ? escape.action : coaster.active ? coaster.action : tower.active ? tower.action : city.active ? city.action : coasterGate ? "visit" : escape.action;
+    coasterGate = !coaster.active && frame.grounded && coursePad?.role === "checkpoint" && coursePad.level === COASTER_LEVEL;
+    const menus = ui.startOpen || ui.settingsOpen || yardShop.open || yardUpgrades.open || yardBots.open || cityUi.open || cityWarp.blocking;
+    const action = menus || coasterLock > 0 ? null : coaster.active ? coaster.action : city.active ? city.action : coasterGate ? "visit" : buttonPad ? "press" : null;
     const actionItem = city.active ? city.actionItem : null;
     if (action !== actionShown || actionItem !== actionItemShown) {
       actionShown = action;
@@ -1600,38 +1136,10 @@ async function bootGame() {
       document.body.classList.toggle("can-act", action !== null);
       if (action) [actionPrompt.textContent, actionButton.textContent] = actionText(action, actionItem);
     }
-    const sodaOn = player.boostLeft > 0;
-    if (sodaOn !== sodaShown) {
-      sodaShown = sodaOn;
-      sodaStat.hidden = !sodaOn;
-    }
-    const keyOn = escape.hasKey;
-    if (keyOn !== keyShown) {
-      keyShown = keyOn;
-      keyStat.hidden = !keyOn;
-    }
-    // As police, other players and bots playing as prisoners are caught by touch.
-    const nabOn = escape.active && look.police;
-    if (nabOn && !menus && !closeUp) {
-      const { x, y, z } = frame.foot;
-      online.nabNear(x, y, z, NAB_REACH, PRISON_INDEX);
-      const name = bots.nabNear(x, y, z, NAB_REACH);
-      if (name) caughtOne(t("toast.nabbedName").replace("{name}", name), frame.position);
-    }
-    if (nabOn !== nabShown) {
-      nabShown = nabOn;
-      nabStat.hidden = !nabOn;
-    }
     selfFoot.copyFrom(frame.foot);
-    const fight = escape.fight;
-    const fightKey = fight ? `${fight.lives}/${fight.health}/${escape.armed}` : "";
-    if (fightKey !== fightShown) {
-      fightShown = fightKey;
-      showFight(fight, escape.armed);
-    }
 
     tutorial.tick(dt, frame, {
-      present: !ui.settingsOpen && !yardShop.open && !yardUpgrades.open && !yardBots.open && !wingShop.open && !tower.active && !city.active && !gameOver && shopEl.hidden,
+      present: !ui.settingsOpen && !yardShop.open && !yardUpgrades.open && !yardBots.open && !city.active && shopEl.hidden,
       playing: !ui.startOpen,
     });
     if (tutorial.showing) hintEl.hidden = true;
@@ -1684,12 +1192,10 @@ async function bootGame() {
   }
 }
 
-function bindStartMenu(onDifficulty, onBackground, syncMenuMusic, online, onTheme, onPlay) {
+function bindStartMenu(onDifficulty, onBackground, syncMenuMusic, online, onTheme, onPlay, onMusic) {
   const menu = document.querySelector("#start-menu");
   const playButton = document.querySelector("#start-play");
-  const prisonButton = document.querySelector("#start-prison");
   const coasterButton = document.querySelector("#start-coaster");
-  const towerButton = document.querySelector("#start-tower");
   const cityButton = document.querySelector("#start-city");
   const avatarButton = document.querySelector("#start-avatar");
   const onlineButton = document.querySelector("#online-toggle");
@@ -1700,6 +1206,12 @@ function bindStartMenu(onDifficulty, onBackground, syncMenuMusic, online, onThem
   const preferences = loadPlayerPreferences();
 
   nameInput.value = preferences.name;
+
+  // Hide the extra start-menu games until SHOW_OTHER_GAMES is flipped back on.
+  for (const button of [coasterButton, cityButton]) {
+    if (button) button.hidden = !SHOW_OTHER_GAMES;
+  }
+  playButton?.classList.toggle("play-solo", !SHOW_OTHER_GAMES);
 
   for (const button of themeButtons) button.hidden = !themeOpen(button.dataset.theme);
   // Outside the holiday months Normal is the only game, so there is nothing to choose.
@@ -1757,6 +1269,19 @@ function bindStartMenu(onDifficulty, onBackground, syncMenuMusic, online, onThem
   onlineButton.addEventListener("click", () => selectOnline(!preferences.online));
   selectOnline(preferences.online);
 
+  const musicButton = document.querySelector("#music-toggle");
+  const selectMusic = (on) => {
+    preferences.music = on;
+    paintStartMusic(on);
+    document.querySelectorAll("#music button").forEach((button) => {
+      button.setAttribute("aria-pressed", String((button.dataset.music === "on") === on));
+    });
+    onMusic(on);
+    savePlayerPreferences(preferences);
+  };
+  musicButton.addEventListener("click", () => selectMusic(!preferences.music));
+  selectMusic(preferences.music === true);
+
   nameInput.addEventListener("input", () => {
     preferences.name = nameInput.value.trimStart();
     savePlayerPreferences(preferences);
@@ -1784,17 +1309,9 @@ function bindStartMenu(onDifficulty, onBackground, syncMenuMusic, online, onThem
     closeMenu();
     onPlay("obby");
   });
-  prisonButton.addEventListener("click", () => {
-    closeMenu();
-    onPlay("prison");
-  });
   coasterButton.addEventListener("click", () => {
     closeMenu();
     onPlay("coaster");
-  });
-  towerButton.addEventListener("click", () => {
-    closeMenu();
-    onPlay("tower");
   });
   cityButton.addEventListener("click", () => {
     closeMenu();
@@ -1860,6 +1377,14 @@ function wearTheme(theme) {
   for (const name of Object.keys(SEASONAL_THEMES)) document.body.classList.toggle(`theme-${name}`, theme === name);
 }
 
+function paintStartMusic(on) {
+  const toggle = document.querySelector("#music-toggle");
+  const state = document.querySelector("#music-state");
+  if (!toggle || !state) return;
+  toggle.setAttribute("aria-pressed", String(on));
+  state.textContent = t(on ? "online.on" : "online.off");
+}
+
 function loadPlayerPreferences() {
   try {
     const stored = JSON.parse(localStorage.getItem(PLAYER_KEY) ?? "{}");
@@ -1869,9 +1394,10 @@ function loadPlayerPreferences() {
       background: stored.background === "lava" || stored.background === "newyork" ? stored.background : "hollywood",
       online: stored.online !== false,
       theme: themeOpen(stored.theme) ? stored.theme : "normal",
+      music: stored.music === true,
     };
   } catch {
-    return { name: "", difficulty: "easy", background: "hollywood", online: true, theme: "normal" };
+    return { name: "", difficulty: "easy", background: "hollywood", online: true, theme: "normal", music: false };
   }
 }
 
@@ -1899,7 +1425,7 @@ function savePlayerPreferences(preferences) {
 /** A platform you can be dropped back onto: no spring launch and nothing spinning or orbiting on it. */
 function isSafe(pad) {
   if (pad.stair) return false;
-  return pad.kind !== "spring" && !pad.hazards.some((hazard) => hazard.kind !== "fireball");
+  return pad.kind !== "spring" && !(pad.hazards ?? []).some((hazard) => hazard.kind !== "fireball");
 }
 
 /** The HUD, the start menu, and the shop all show the same coin count. */
@@ -1916,7 +1442,7 @@ function payCheckpoint(level) {
   if (!awardLevelCoin(coins, level)) earnCoins(coins, LEVEL_COINS);
 }
 
-/** What the prompt and the touch action button say for each of the prison's `action`s. */
+/** What the prompt and the touch action button say for each action. */
 function actionText(action, itemKey = null) {
   const cityText = cityActionText(action);
   if (cityText) return cityText;
@@ -1935,7 +1461,6 @@ function actionText(action, itemKey = null) {
     return [t(`prompt.${action}`), t("hud.use")];
   }
   if (action === "stopExercise") return [t("prompt.stopExercise"), t("hud.stop")];
-  if (action === "wings") return [t("prompt.towerShop"), t("hud.shop")];
   if (action === "carIn") return [t("prompt.cityCarIn"), t("hud.drive")];
   if (action === "garageCart") return [t("prompt.garageCart"), t("hud.drive")];
   if (action === "carOut") return [t("prompt.cityCarOut"), t("hud.getOut")];
@@ -1946,6 +1471,7 @@ function actionText(action, itemKey = null) {
   if (action === "closeDoor") return [t("prompt.closeDoor"), t("hud.close")];
   if (action === "elevatorRide") return [t("prompt.elevatorRide"), t("hud.ride")];
   if (action === "elevatorCall") return [t("prompt.liftCall"), t("hud.call")];
+  if (action === "press") return [t("prompt.checkpointButton"), t("hud.press")];
   if (action === "visit") return [t("prompt.coaster"), t("hud.visit")];
   if (action === "ride") return [t("prompt.coasterRide"), t("hud.ride")];
   if (action === "shop") return [t("prompt.coasterShop"), t("hud.shop")];
@@ -1956,33 +1482,11 @@ function actionText(action, itemKey = null) {
   if (action === "exit") return [t("prompt.coasterExit"), t("hud.back")];
   if (action === "bots") return [t("prompt.coasterBots"), t("hud.bots")];
   if (action === "liftHome") return [t("prompt.coasterLift"), t("hud.ride")];
-  if (action === "zip") return [t("prompt.zipline"), t("hud.grab")];
-  if (action === "soda") return [t("prompt.soda").replace("{n}", String(SODA_PRICE)), t("hud.buy")];
-  if (action === "wash") return [t("prompt.wash"), t("hud.wash")];
-  if (action === "cupboard") return [t("prompt.cupboard"), t("hud.open")];
-  if (action === "unlock") return [t("prompt.unlock"), t("hud.unlock")];
-  if (action === "needKey") return [t("prompt.needKey"), t("hud.unlock")];
   if (action === "liftDown") return [t("prompt.liftDown"), t("hud.down")];
   if (action === "liftUp") return [t("prompt.liftUp"), t("hud.up")];
   if (action === "moverUp") return [t("prompt.moverUp"), t("hud.up")];
   if (action === "liftCall") return [t("prompt.liftCall"), t("hud.call")];
-  return [t("prompt.openVent"), t("hud.open")];
-}
-
-/** While you are in Capybara Prison, the HUD counts the levels you've climbed toward freedom. */
-function showEscape(level) {
-  escapeStat.hidden = !isPrisonLevel(level);
-  escapeCount.textContent = `${level - PRISON_LEVEL}/${FREEDOM_LEVEL - PRISON_LEVEL}`;
-}
-
-/** Your hearts and the warden's health bar while the boss fight is on. The touch blaster button shows while you hold the blaster. */
-function showFight(fight, armed) {
-  bossHud.hidden = !fight;
-  document.body.classList.toggle("armed", armed);
-  if (!fight) return;
-  livesEl.textContent = "♥".repeat(fight.lives) + "♡".repeat(fight.maxLives - fight.lives);
-  livesEl.setAttribute("aria-label", `${fight.lives}/${fight.maxLives}`);
-  bossFill.style.width = `${(fight.health / fight.maxHealth) * 100}%`;
+  return [t("prompt.coaster"), t("hud.visit")];
 }
 
 function coinCount(n) {
@@ -1994,6 +1498,22 @@ function coinGlyph() {
   glyph.className = "coin-glyph";
   glyph.setAttribute("aria-hidden", "true");
   return glyph;
+}
+
+function loadCheckpoint() {
+  try {
+    return Math.max(1, Number.parseInt(localStorage.getItem(CHECKPOINT_KEY) ?? "1", 10) || 1);
+  } catch {
+    return 1;
+  }
+}
+
+function saveCheckpoint(level) {
+  try {
+    localStorage.setItem(CHECKPOINT_KEY, String(level));
+  } catch {
+    // Private mode: the next visit just starts on the big platform.
+  }
 }
 
 function loadBest() {
@@ -2012,7 +1532,7 @@ function saveBest(level) {
   }
 }
 
-function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) {
+function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onMusic, onLook) {
   const openButton = document.querySelector("#settings-open");
   const closeButton = document.querySelector("#settings-close");
   const menuButton = document.querySelector("#hud-menu");
@@ -2028,9 +1548,12 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
   const hairStyleBox = document.querySelector("#hair-styles");
   const danceBox = document.querySelector("#dances");
   const songBox = document.querySelector("#songs");
+  const musicBox = document.querySelector("#music");
   const faceBox = document.querySelector("#faces");
   const outfitBox = document.querySelector("#outfits");
   const costumeBox = document.querySelector("#costumes");
+  const carpetOffRow = document.querySelector("#carpet-off-row");
+  const carpetOffButton = document.querySelector("#carpet-off");
   const bowButton = document.querySelector("#bow");
   const policeButton = document.querySelector("#police");
   const accessoryButtons = [
@@ -2473,12 +1996,36 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
     look.police = !look.police;
     publish();
   });
+  carpetOffButton.addEventListener("click", () => {
+    if (look.costume !== "carpet") return;
+    look.costume = "none";
+    publish();
+  });
   qualityBox.addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
     look.quality = button.dataset.quality;
     publish();
   });
+  const paintMusic = (on) => {
+    musicBox.querySelectorAll("button").forEach((button) => {
+      button.setAttribute("aria-pressed", String((button.dataset.music === "on") === on));
+    });
+  };
+  const applyMusic = (on) => {
+    const preferences = window.__obbyPreferences ?? loadPlayerPreferences();
+    preferences.music = on;
+    onMusic(on);
+    paintMusic(on);
+    paintStartMusic(on);
+    savePlayerPreferences(preferences);
+  };
+  musicBox.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    applyMusic(button.dataset.music === "on");
+  });
+  applyMusic(loadPlayerPreferences().music);
 
   const setOpen = (open) => {
     ui.settingsOpen = open;
@@ -2639,6 +2186,9 @@ function bindSettings(preview, graphics, avatar, syncMenuMusic, onSong, onLook) 
         button.setAttribute("aria-pressed", String(button.dataset.value === value));
       });
     }
+    const carpetOn = look.costume === "carpet";
+    carpetOffRow.hidden = !carpetOn;
+    carpetOffButton.textContent = t("studio.takeOffCarpet");
     const bowOwned = canUse("extra", "bow");
     bowButton.disabled = !bowOwned;
     bowButton.title = bowOwned ? "" : lockTitle("extra", "bow");
@@ -2959,55 +2509,6 @@ function bindTouch(player) {
     setSprintSwitch(!sprintOn);
   });
   sprint.addEventListener("contextmenu", (event) => event.preventDefault());
-}
-
-/**
- * The blaster fires while you hold F or the touch blaster button, and once for a quick click on the
- * game (a longer press or a drag turns the camera instead).
- */
-function bindShoot() {
-  const view = document.querySelector("#view");
-  const button = document.querySelector("#shoot");
-  let key = false;
-  let pressed = false;
-  let tap = false;
-  let down = null;
-  window.addEventListener("keydown", (event) => {
-    if (event.code === "KeyF" && !(event.target instanceof HTMLInputElement)) key = true;
-  });
-  window.addEventListener("keyup", (event) => {
-    if (event.code === "KeyF") key = false;
-  });
-  window.addEventListener("blur", () => {
-    key = false;
-    pressed = false;
-  });
-  button.addEventListener("pointerdown", (event) => {
-    event.preventDefault();
-    pressed = true;
-    button.setPointerCapture(event.pointerId);
-  });
-  button.addEventListener("pointerup", () => {
-    pressed = false;
-  });
-  button.addEventListener("pointercancel", () => {
-    pressed = false;
-  });
-  view.addEventListener("pointerdown", (event) => {
-    if (event.button === 0) down = { x: event.clientX, y: event.clientY, time: performance.now() };
-  });
-  view.addEventListener("pointerup", (event) => {
-    if (down && performance.now() - down.time < 250 && Math.hypot(event.clientX - down.x, event.clientY - down.y) < 8) tap = true;
-    down = null;
-  });
-  return {
-    /** True while the blaster should fire this frame. */
-    take() {
-      const wants = key || pressed || tap;
-      tap = false;
-      return wants;
-    },
-  };
 }
 
 function createGraphics(scene, camera, world) {

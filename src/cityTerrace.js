@@ -36,7 +36,7 @@ export function applyTerraceLayout(layout, style) {
     room("living", "living", "living", 0, -5, -2, 6, 12, { tall: true, shift: [11, 2] }),
     room("kitchen", "kitchen", "kitchen", 0, -16, 0, -5, 12, { noWindows: true, floor: ["marble", "#ece4d8", "#dfd5c6"] }),
     room("pantry", "hall", "kitchen", 0, -18.8, 1.6, -16, 4.4, { noWindows: true, floor: ["marble", "#f2eee6", "#dcd4c6"] }),
-    room("dining", "dining", "dining", 0, -27, 6, -16, 12, { shift: [-11, 16], floor: ["wood", "#e6d3b4", "#000"] }),
+    room("dining", "dining", "dining", 0, -27, 6, -16, 12, { shift: [-11, 16], floor: ["marble", "#f3eee6", "#dfd7ca"] }),
     room("hall0", "hall", "hallway", 0, -24, -9, -5, -7),
     room("bedC", "bedroom", "bedroom", 0, -16, -16, -5, -9, { terrace: "c", shift: [-21, -6] }),
     room("garage", "garage", "garage", 0, -24, -18, -16, -9, { shift: [-40, -15] }),
@@ -58,17 +58,17 @@ export function applyTerraceLayout(layout, style) {
   ];
   layout.doors = [
     door(0, "x", -10, 0, 1.8, { exit: true, double: true }),
-    door(0, "x", -2, -0.6, 4, { kind: "open", h: 3.4 }),
-    door(0, "z", -5, -8, 2, { kind: "open", h: 3.2 }),
-    door(0, "z", 5, -8, 2, { kind: "open", h: 3.4 }),
+    door(0, "x", -2, -0.6, 4, { double: true }),
+    door(0, "z", -5, -8, 2, { double: true }),
+    door(0, "z", 5, -8, 2, { double: true }),
     door(0, "x", -9, -10, 1.0),
     door(0, "x", -9, -20, 1.4),
     door(0, "x", -7, -6.2, 1.2),
     door(0, "x", -7, -14.8, 1.2),
-    door(0, "z", -5, 8.5, 2.6, { kind: "open", h: 3.4 }),
+    door(0, "z", -5, 8.5, 2.6, { double: true }),
     door(0, "x", 12, -7.1, 1.6, { double: true }),
-    door(0, "z", -16, 9, 2.4, { kind: "open", h: 3.2 }),
-    door(0, "z", -16, 3.15, 1.68, { kind: "open", h: 3.05 }),
+    door(0, "z", -16, 9, 2.4, { double: true }),
+    door(0, "z", -16, 3.15, 1.68, { double: true }),
     door(0, "z", 6, 1, 0.9),
     door(0, "z", 6, 8, 0.9),
     door(0, "z", 12, -3, 1.2),
@@ -245,6 +245,8 @@ function placeRoom(kind, r, api) {
   if (kind === "sitting") return sittingRoom(r, api);
   if (kind === "kitchen") return kitchen(r, api);
   if (kind === "hall" && r.id === "pantry") return pantry(r, api);
+  if (kind === "hall" && (r.id === "hall0" || r.id === "hall1")) return terraceHall(r, api);
+  if (kind === "game") return gameRoom(r, api);
   if (kind === "garage") return garage(r, api);
   if (kind === "bedroom" && r.terrace) return bedroom(r, api);
   if (kind === "laundry") return laundry(r, api);
@@ -261,39 +263,88 @@ function spot(api, x, z, ry, r, lift = 0) {
   return F.frame(api.ctx, x + (api.dx ?? 0), z + (api.dz ?? 0), ry, r.y + lift);
 }
 
+/** Shared modern-luxury palette for the remaining Cozy Mansion rooms. */
+const LUX = {
+  plaster: "#f5f1ea",
+  charcoal: "#2a2c30",
+  walnut: "#6b4a33",
+  walnutDk: "#483020",
+  bronze: "#b8955c",
+  led: "#ffe3b5",
+  stone: "#e8e0d4",
+  cream: "#f3efe6",
+};
+
+function luxCove(K, r, y, hy) {
+  const i = 0.18;
+  K.box(r.x1 - r.x0 - 0.4, 0.025, 0.04, (r.x0 + r.x1) / 2, y + hy, r.z0 + i, LUX.led, { glow: 1 });
+  K.box(r.x1 - r.x0 - 0.4, 0.025, 0.04, (r.x0 + r.x1) / 2, y + hy, r.z1 - i, LUX.led, { glow: 1 });
+  K.box(0.04, 0.025, r.z1 - r.z0 - 0.4, r.x0 + i, y + hy, (r.z0 + r.z1) / 2, LUX.led, { glow: 1 });
+  K.box(0.04, 0.025, r.z1 - r.z0 - 0.4, r.x1 - i, y + hy, (r.z0 + r.z1) / 2, LUX.led, { glow: 1 });
+}
+
+function luxDownlights(K, r, y, low) {
+  const step = low ? 2.4 : 1.85;
+  for (let x = r.x0 + 0.85; x <= r.x1 - 0.7; x += step) {
+    for (let z = r.z0 + 0.85; z <= r.z1 - 0.7; z += step) {
+      K.cyl(0.09, 0.09, 0.014, x, y + r.h - 0.02, z, "#fff6de", { glow: 1, tess: 8 });
+    }
+  }
+}
+
+function linearBar(p, w, y) {
+  p.cyl(0.012, 0.012, 0.26, 0, y + 0.16, 0, LUX.charcoal, { tess: 6 });
+  p.box(w, 0.035, 0.07, 0, y, 0, LUX.charcoal);
+  p.box(w - 0.1, 0.018, 0.045, 0, y - 0.028, 0, LUX.led, { glow: 1 });
+}
+
+function floatingShelves(p, w = 2.2) {
+  for (const hy of [0.72, 1.28, 1.84]) {
+    p.box(w, 0.035, 0.26, 0, hy, 0, LUX.walnut);
+    p.box(w - 0.28, 0.14, 0.16, -0.08, hy + 0.09, -0.02, LUX.cream);
+  }
+  p.box(w - 0.4, 0.02, 0.04, 0, 0.68, -0.12, LUX.led, { glow: 0.85 });
+  p.solid(w, 1.95, 0.3, 0, 0.98, 0);
+}
+
+function walnutHeadboard(p, w) {
+  p.box(w + 0.7, 1.55, 0.06, 0, 1.15, 0.12, LUX.walnut);
+  p.box(w + 0.74, 0.03, 0.02, 0, 1.94, 0.09, LUX.led, { glow: 0.7 });
+}
+
 function living(r, api) {
-  const { K, ctx, flames } = api;
+  const { K, ctx, flames, low } = api;
   ctx.ceil = r.h;
   const y = r.y;
-  // White crown and a band where the upper floor would have been.
-  for (const hy of [r.h - 0.18, 3.62]) {
-    K.box(r.x1 - r.x0 - 0.3, 0.1, 0.08, (r.x0 + r.x1) / 2, y + hy, r.z0 + 0.12, CREAM);
-    K.box(r.x1 - r.x0 - 0.3, 0.1, 0.08, (r.x0 + r.x1) / 2, y + hy, r.z1 - 0.12, CREAM);
-    K.box(0.08, 0.1, r.z1 - r.z0 - 0.3, r.x0 + 0.12, y + hy, (r.z0 + r.z1) / 2, CREAM);
-    K.box(0.08, 0.1, r.z1 - r.z0 - 0.3, r.x1 - 0.12, y + hy, (r.z0 + r.z1) / 2, CREAM);
-  }
-  for (const [px, pz] of [[-14.6, 0], [-14.6, 6], [-7.2, 0], [-7.2, 6]]) {
-    K.box(0.28, r.h - 0.3, 0.28, px, y + r.h / 2, pz, CREAM);
-  }
+  luxCove(K, r, y, r.h - 0.08);
+  luxCove(K, r, y, 3.58);
+  luxDownlights(K, r, y, low);
   const fire = spot(api, -7.4, -3.55, Math.PI, r);
-  flames.push(...F.fireplace(fire, { kind: "classic", w: 1.7, ceil: 2.35 }));
-  fire.box(0.9, 1.15, 0.04, 0, 2.35, 0.12, "#c9a46a");
-  fire.box(0.74, 0.98, 0.02, 0, 2.35, 0.09, "#e09040");
-  fire.ball(0.16, 0, 2.62, 0.07, "#f0d2b0", { seg: 8 });
-  fire.box(0.28, 0.38, 0.02, 0, 2.22, 0.07, "#8a4030");
-  for (const x of [-1.7, 1.7]) {
-    const pot = spot(api, -7.4 + x, -3.15, 0, r);
-    pot.cyl(0.42, 0.36, 0.4, 0, 0.2, 0, CREAM, { tess: 12 });
-    pot.ball(0.55, 0, 0.7, 0, "#3f8a4a", { seg: 8 });
-    pot.ball(0.38, 0, 1.05, 0, "#4e9a52", { seg: 7 });
-    pot.solid(0.45, 0.4, 0.45, 0, 0.2, 0);
+  fire.box(3.6, 2.7, 0.08, 0, 1.35, 0.08, LUX.walnut);
+  fire.box(2.7, 0.08, 0.42, 0, 0.08, -0.12, LUX.stone);
+  fire.box(2.35, 0.38, 0.14, 0, 0.42, -0.1, LUX.charcoal);
+  fire.box(2.15, 0.24, 0.04, 0, 0.42, -0.18, "#0c0c0e");
+  for (let i = 0; i < 7; i += 1) {
+    const fx = (i - 3) * 0.28;
+    const h = 0.22 + ((i * 17) % 7) * 0.02;
+    flames.push(fire.live.cyl(0, 0.12, h, fx, 0.36 + h / 2, -0.2, i % 2 ? "#ff9a2a" : "#ffcf5a", { glow: 1, tess: 6 }));
   }
+  fire.box(2.15, 0.72, 0.04, 0, 1.62, -0.08, "#111216");
+  fire.box(2.02, 0.62, 0.02, 0, 1.62, -0.11, "#1d2a3a", { glow: 0.38 });
+  fire.box(2.4, 0.03, 0.08, 0, 0.86, -0.16, LUX.led, { glow: 0.8 });
+  fire.solid(3.6, 2.7, 0.42, 0, 1.35, 0);
+  for (const x of [-1.85, 1.85]) modernOliveTree(spot(api, -7.4 + x, -3.05, 0, r), low);
   F.piano(spot(api, -14.2, 2.2, -Math.PI / 2, r));
   F.rug(spot(api, -11, 3.6, 0, r), { w: 6.2, d: 4.2, hex: "#f3eee4" });
   F.sofa(spot(api, -11.6, 4.8, 0, r), { w: 3.2, fabric: CREAM, pillows: ["#e7d3c4", CREAM] });
   F.sofa(spot(api, -8.4, 3.2, Math.PI / 2, r), { w: 2.6, fabric: CREAM, pillows: ["#b7c9dc", CREAM] });
-  F.coffeeTable(spot(api, -10.6, 3.3, 0, r), { w: 1.15, round: true, top: CREAM });
-  F.ringChandelier(spot(api, -11, 3.2, 0, r), 0, 0, r.h - 1.7, 1.7, { crystal: true });
+  const table = spot(api, -10.6, 3.3, 0, r);
+  table.box(1.35, 0.04, 0.72, 0, 0.38, 0, LUX.stone);
+  table.box(1.15, 0.32, 0.52, 0, 0.18, 0, LUX.walnut);
+  table.box(1.05, 0.02, 0.08, 0, 0.03, 0, LUX.led, { glow: 0.7 });
+  table.solid(1.35, 0.42, 0.72, 0, 0.21, 0);
+  linearBar(spot(api, -11, 3.2, 0, r), 2.4, r.h - 1.55);
+  F.wallArt(spot(api, -15.55, 4.2, -Math.PI / 2, r), { w: 1.2, h: 0.8, y: 1.7, motif: "abstract" });
   return true;
 }
 
@@ -302,39 +353,98 @@ function living(r, api) {
  * walk from the game-room door (x ≈ 17, z = -2) to the glass deck door (x ≈ 16, z = 12).
  */
 function sittingRoom(r, api) {
-  const { ctx } = api;
+  const { K, ctx, low } = api;
   ctx.ceil = r.h;
+  const y = r.y;
+  luxCove(K, r, y, r.h - 0.08);
+  luxDownlights(K, r, y, low);
   r.occ.push([14.6, r.z0, 18.4, r.z1]);
   F.rug(spot(api, 20.7, 4.7, 0, r), { w: 3.6, d: 4.6, hex: "#f3eee4" });
   F.sofa(spot(api, 20.7, 2.95, Math.PI, r), { w: 2.5, fabric: CREAM, pillows: ["#b7c9dc", CREAM] });
   F.sofa(spot(api, 20.7, 6.45, 0, r), { w: 2.5, fabric: CREAM, pillows: [BLUSH, CREAM] });
-  F.coffeeTable(spot(api, 20.7, 4.7, 0, r), { w: 1.1, round: true, top: CREAM });
+  const table = spot(api, 20.7, 4.7, 0, r);
+  table.box(1.2, 0.035, 0.7, 0, 0.36, 0, LUX.stone);
+  table.box(1.02, 0.3, 0.52, 0, 0.17, 0, LUX.walnut);
+  table.solid(1.2, 0.4, 0.7, 0, 0.2, 0);
   F.armchair(spot(api, 22.25, 4.7, Math.PI / 2, r), { fabric: BLUSH });
-  F.floorLamp(spot(api, 22.45, 2.95, 0, r), 0, 0);
-  F.plantPot(spot(api, 22.4, 6.45, 0, r), 0, 0, "fiddle");
-  F.ringChandelier(spot(api, 20.7, 4.7, 0, r), 0, 0, r.h - 0.75, 1.1, { crystal: true });
-  F.bookshelf(spot(api, 20.4, -1.72, Math.PI, r), { w: 2.4, h: 2.2 });
-  F.plantPot(spot(api, 22.45, -1.45, 0, r), 0, 0, "palm");
+  F.floorLamp(spot(api, 22.45, 2.95, 0, r), 0, 0, { arc: true });
+  minimalPlanter(spot(api, 22.4, 6.45, 0, r), 0.42, 0.38, LUX.charcoal);
+  linearBar(spot(api, 20.7, 4.7, 0, r), 1.8, r.h - 0.72);
+  floatingShelves(spot(api, 20.4, -1.72, Math.PI, r), 2.3);
+  modernOliveTree(spot(api, 22.35, -1.35, 0, r), low);
   barCart(spot(api, 21.2, 11.67, 0, r));
-  F.plantPot(spot(api, 22.45, 11.45, 0, r), 0, 0, "bird");
+  minimalPlanter(spot(api, 22.45, 11.45, 0, r), 0.36, 0.34, "#3a3d44");
   r.occ.push([18.9, r.z0, r.x1, 7.0], [20.6, 11.2, r.x1, r.z1]);
-  F.bookshelf(spot(api, 10.28, 0.8, -Math.PI / 2, r), { w: 2.4, h: 2.2 });
+  floatingShelves(spot(api, 10.28, 0.8, -Math.PI / 2, r), 2.2);
   F.rug(spot(api, 12.4, 3.3, 0, r), { w: 2.8, round: true, hex: "#efe3d6" });
   F.armchair(spot(api, 11.3, 3.3, -Math.PI / 2, r), { fabric: CREAM });
   F.armchair(spot(api, 13.5, 3.3, Math.PI / 2, r), { fabric: CREAM });
   const side = spot(api, 12.4, 3.3, 0, r);
-  side.cyl(0.6, 0.6, 0.04, 0, 0.55, 0, WOOD, { tess: 18 });
-  side.cyl(0.08, 0.08, 0.53, 0, 0.27, 0, WOOD_DARK, { tess: 8 });
-  side.cyl(0.36, 0.36, 0.03, 0, 0.015, 0, WOOD_DARK, { tess: 14 });
-  F.tableLamp(side, 0.1, 0.57, 0);
-  F.books(side, -0.14, 0.57, 0.06, 2);
-  side.solid(0.5, 0.58, 0.5, 0, 0.29, 0);
-  F.floorLamp(spot(api, 10.5, 4.25, 0, r), 0, 0);
-  F.wallArt(spot(api, 10.1, 6.2, -Math.PI / 2, r), { w: 1.3, h: 0.85, y: 1.6, motif: "palm" });
+  side.cyl(0.42, 0.42, 0.035, 0, 0.42, 0, LUX.stone, { tess: 18 });
+  side.cyl(0.08, 0.08, 0.38, 0, 0.2, 0, LUX.charcoal, { tess: 8 });
+  F.tableLamp(side, 0.08, 0.44, 0);
+  side.solid(0.46, 0.46, 0.46, 0, 0.23, 0);
+  F.floorLamp(spot(api, 10.5, 4.25, 0, r), 0, 0, { arc: true });
+  F.wallArt(spot(api, 10.1, 6.2, -Math.PI / 2, r), { w: 1.3, h: 0.85, y: 1.6, motif: "abstract" });
   F.desk(spot(api, 10.41, 9.0, -Math.PI / 2, r), { w: 1.3 });
-  F.plantPot(spot(api, 10.45, -1.45, 0, r), 0, 0, "snake");
-  F.plantPot(spot(api, 10.45, 11.45, 0, r), 0, 0, "small");
+  minimalPlanter(spot(api, 10.45, -1.45, 0, r), 0.34, 0.32, LUX.charcoal);
+  minimalPlanter(spot(api, 10.45, 11.45, 0, r), 0.32, 0.3, "#3a3d44");
   r.occ.push([r.x0, r.z0, 14.2, 4.8], [r.x0, 5.6, 11.5, r.z1]);
+  return true;
+}
+
+/** Slim modern hall: runner, linear light, and a floating console that stays clear of every door. */
+function terraceHall(r, api) {
+  const { K, ctx, low } = api;
+  ctx.ceil = r.h;
+  const y = r.y;
+  const alongX = r.x1 - r.x0 > r.z1 - r.z0;
+  const cx = (r.x0 + r.x1) / 2;
+  const cz = (r.z0 + r.z1) / 2;
+  luxCove(K, r, y, r.h - 0.07);
+  if (alongX) {
+    K.box(r.x1 - r.x0 - 1.2, 0.02, 0.06, cx, y + r.h - 0.05, cz, LUX.led, { glow: 1 });
+    F.rug(spot(api, cx, cz, Math.PI / 2, r), { w: 0.85, d: r.x1 - r.x0 - 1.6, hex: "#f4efe4" });
+  } else {
+    K.box(0.06, 0.02, r.z1 - r.z0 - 1.2, cx, y + r.h - 0.05, cz, LUX.led, { glow: 1 });
+    F.rug(spot(api, cx, cz, 0, r), { w: 0.85, d: r.z1 - r.z0 - 1.6, hex: "#f4efe4" });
+  }
+  if (!low) luxDownlights(K, r, y, true);
+  if (r.id === "hall0") {
+    F.wallArt(spot(api, r.x0 + 0.16, cz, -Math.PI / 2, r), { w: 0.9, h: 0.6, y: 1.55, motif: "abstract" });
+    wallSconce(spot(api, r.x0 + 0.14, cz + 0.7, -Math.PI / 2, r), 1.85);
+  } else {
+    F.wallArt(spot(api, r.x1 - 0.16, cz, Math.PI / 2, r), { w: 0.9, h: 0.6, y: 1.55, motif: "abstract" });
+    wallSconce(spot(api, r.x0 + 2.2, r.z1 - 0.14, 0, r), 1.85);
+  }
+  return true;
+}
+
+/** Modern game lounge: plaster walls, linear light, charcoal media, and the same pool table. */
+function gameRoom(r, api) {
+  const { K, ctx, low } = api;
+  ctx.ceil = r.h;
+  const y = r.y;
+  luxCove(K, r, y, r.h - 0.08);
+  luxDownlights(K, r, y, low);
+  K.box(r.x1 - r.x0 - 0.4, 2.4, 0.05, (r.x0 + r.x1) / 2, y + 1.35, r.z0 + 0.12, LUX.walnut);
+  const cx = (r.x0 + r.x1) / 2;
+  const cz = (r.z0 + r.z1) / 2;
+  F.poolTable(spot(api, cx, cz, 0, r));
+  r.occ.push([cx - 1.4, cz - 1.0, cx + 1.4, cz + 1.0]);
+  F.arcade(spot(api, r.x0 + 0.7, r.z0 + 2.2, -Math.PI / 2, r), "#d8eef8");
+  F.arcade(spot(api, r.x0 + 0.7, r.z0 + 3.4, -Math.PI / 2, r), "#c9d4c0");
+  r.occ.push([r.x0, r.z0 + 1.6, r.x0 + 1.3, r.z0 + 4.0]);
+  const media = spot(api, r.x1 - 0.28, cz, Math.PI / 2, r);
+  media.box(2.2, 0.38, 0.4, 0, 0.22, 0, LUX.charcoal);
+  media.box(1.7, 0.95, 0.04, 0, 1.28, -0.12, "#111216");
+  media.box(1.58, 0.86, 0.02, 0, 1.28, -0.15, "#1d2a3a", { glow: 0.35 });
+  media.box(1.9, 0.02, 0.05, 0, 0.44, -0.16, LUX.led, { glow: 0.85 });
+  media.solid(2.2, 0.42, 0.42, 0, 0.21, 0);
+  F.sofa(spot(api, r.x1 - 2.3, cz, Math.PI / 2, r), { w: 2.3, fabric: CREAM, pillows: ["#b7c9dc", CREAM] });
+  r.occ.push([r.x1 - 3.1, cz - 1.3, r.x1, cz + 1.3]);
+  linearBar(spot(api, cx, cz, 0, r), 2.6, r.h - 0.7);
+  F.wallArt(spot(api, cx - 2.4, r.z1 - 0.16, 0, r), { w: 1.0, h: 0.7, y: 1.65, motif: "abstract" });
   return true;
 }
 
@@ -502,10 +612,16 @@ function kitchen(r, api) {
   K.box(tx0 - (-15.92), soffitH, tz1 - tz0, (-15.92 + tx0) / 2, soffitY + soffitH / 2, (tz0 + tz1) / 2, "#e2d8c9", { glow: 0.20 });
   K.box(-5.08 - tx1, soffitH, tz1 - tz0, (tx1 - 5.08) / 2, soffitY + soffitH / 2, (tz0 + tz1) / 2, "#e2d8c9", { glow: 0.20 });
   // Warm cream wall liner panels flanking the pantry doorway (prevents cool ambient shadow tint).
-  K.box(0.015, 3.18, 2.20, -15.908, y + 1.59, 1.18, "#dfd5c7", { glow: 0.16 });
-  K.box(0.015, 3.18, 0.45, -15.908, y + 1.59, 4.22, "#dfd5c7", { glow: 0.16 });
+  // Stop above the floor so the wall baseboard stays visible, including the plain stretch by the cooking wall.
+  const linerH = 3.09;
+  const linerY = y + 0.09 + linerH / 2;
+  K.box(0.015, linerH, 2.20, -15.908, linerY, 1.18, "#dfd5c7", { glow: 0.16 });
+  K.box(0.015, linerH, 0.45, -15.908, linerY, 4.22, "#dfd5c7", { glow: 0.16 });
   K.box(0.015, 0.14, 1.72, -15.908, y + 3.11, 3.15, "#dfd5c7", { glow: 0.16 });
-  K.box(1.16, 3.18, 0.015, -15.34, y + 1.59, 0.092, "#dfd5c7", { glow: 0.16 });
+  K.box(1.16, linerH, 0.015, -15.34, linerY, 0.092, "#dfd5c7", { glow: 0.16 });
+  // Baseboard on the plain west wall beside the cooking wall. The pantry doorway stays open.
+  K.box(0.02, 0.09, 2.20, -15.888, y + 0.045, 1.18, "#ffffff");
+  K.box(0.02, 0.09, 0.45, -15.888, y + 0.045, 4.22, "#ffffff");
   // Continuous glowing warm LED cove strip around all 4 inner edges of the tray.
   const ledY = soffitY + 0.03;
   K.box(tx1 - tx0, 0.035, 0.04, (tx0 + tx1) / 2, ledY, tz0 + 0.02, LED, { glow: 1 });
@@ -1015,196 +1131,231 @@ function bedroom(r, api) {
 }
 
 function bedA(r, api) {
-  const { K, ctx } = api;
+  const { K, ctx, low } = api;
   ctx.ceil = r.h;
   const y = r.y;
-  const deck = spot(api, 10.4, -6.6, 0, r);
-  deck.box(8.2, 0.55, 4.6, 0, 0.275, 0, WOOD);
-  deck.box(8.2, 0.04, 4.6, 0, 0.56, 0, "#e8d3ae");
-  deck.solid(8.2, 0.55, 4.6, 0, 0.275, 0);
-  for (const [z, h] of [[-4.05, 0.42], [-3.55, 0.28], [-3.05, 0.14]]) {
-    const step = spot(api, 10.4, z, 0, r);
-    step.box(1.35, h, 0.48, 0, h / 2, 0, WOOD);
-    step.solid(1.35, h, 0.48, 0, h / 2, 0);
-  }
-  K.box(0.08, 0.7, 4.4, 6.35, y + 0.9, -6.6, CREAM);
-  K.box(0.08, 0.7, 4.4, 14.45, y + 0.9, -6.6, CREAM);
-  const up = spot(api, 10.2, -7.2, Math.PI, r, 0.58);
-  F.bed(up, { w: 1.9, duvet: CREAM, nightstands: false });
-  const shelf = spot(api, 10.2, -9.55, Math.PI, r, 0.58);
-  for (const hy of [0.45, 0.95, 1.45]) {
-    shelf.box(3.2, 0.06, 0.28, 0, hy, 0, WOOD);
-    shelf.box(2.4, 0.22, 0.06, 0, hy + 0.16, -0.08, CREAM);
-  }
-  shelf.solid(3.2, 1.6, 0.3, 0, 0.8, 0);
-  const lamp = spot(api, 7.2, -8.4, 0, r, 0.58);
-  lamp.cyl(0.04, 0.04, 1.35, 0, 0.7, 0, WOOD, { tess: 6 });
-  lamp.cyl(0.28, 0.42, 0.22, 0, 1.45, 0, "#f0d050", { glow: 0.7, tess: 10 });
-  const guitar = spot(api, 7.4, -6.2, 0.4, r, 0.58);
-  guitar.ball(0.28, 0, 0.35, 0, WOOD_DARK, { seg: 8, sy: 1.3 });
-  guitar.box(0.06, 0.7, 0.04, 0, 0.85, 0, WOOD);
-  F.plantPot(spot(api, 13.2, -8.2, 0, r, 0.58), 0, 0, "fiddle");
-  F.dresser(spot(api, 13.6, -2.2, Math.PI / 2, r), { w: 1.3 });
-  F.rug(spot(api, 8.2, -2.4, 0, r), { w: 2.4, d: 1.8, hex: CREAM });
-  const pouf = spot(api, 8.2, -2.2, 0, r);
-  pouf.cyl(0.7, 0.7, 0.4, 0, 0.22, 0, CREAM, { tess: 16 });
-  pouf.solid(0.7, 0.4, 0.7, 0, 0.2, 0);
+  luxCove(K, r, y, r.h - 0.08);
+  luxDownlights(K, r, y, low);
+  const bed = spot(api, 10.2, -7.4, Math.PI, r);
+  walnutHeadboard(bed, 1.9);
+  F.bed(bed, { w: 1.9, duvet: CREAM });
+  floatingShelves(spot(api, 10.2, -9.55, Math.PI, r), 2.6);
+  linearBar(spot(api, 10.2, -7.2, 0, r), 1.6, r.h - 0.55);
+  F.dresser(spot(api, 13.6, -2.4, Math.PI / 2, r), { w: 1.3 });
+  F.rug(spot(api, 8.4, -3.0, 0, r), { w: 2.6, d: 2.0, hex: CREAM });
+  const pouf = spot(api, 8.2, -2.6, 0, r);
+  pouf.cyl(0.62, 0.62, 0.36, 0, 0.2, 0, CREAM, { tess: 16 });
+  pouf.solid(0.64, 0.38, 0.64, 0, 0.19, 0);
+  minimalPlanter(spot(api, 13.4, -8.6, 0, r), 0.38, 0.34, LUX.charcoal);
+  F.wallArt(spot(api, 6.4, -6.4, -Math.PI / 2, r), { w: 1.1, h: 0.75, y: 1.65, motif: "abstract" });
   return true;
 }
 
 function bedB(r, api) {
-  const { K, ctx } = api;
+  const { K, ctx, low } = api;
   ctx.ceil = r.h;
   const y = r.y;
-  for (const z of [4, 6.2, 8.4]) K.box(r.x1 - r.x0 - 0.4, 0.1, 0.1, (r.x0 + r.x1) / 2, y + r.h - 0.16, z, "#e7d7b8");
+  luxCove(K, r, y, r.h - 0.08);
+  luxDownlights(K, r, y, low);
   const bed = spot(api, 8.6, 8.6, 0, r);
+  walnutHeadboard(bed, 1.7);
   F.bed(bed, { w: 1.7, duvet: CREAM });
-  for (const [x, z] of [[-0.95, 1.05], [0.95, 1.05], [-0.95, -1.15], [0.95, -1.15]]) {
-    bed.box(0.08, 2.15, 0.08, x, 1.15, z, CREAM);
-    bed.box(0.35, 1.5, 0.02, x, 1.3, z - 0.15, BLUSH, { alpha: 0.45 });
-  }
-  bed.box(2.1, 0.08, 0.08, 0, 2.15, 1.05, CREAM);
-  bed.box(0.08, 0.08, 2.3, -0.95, 2.15, -0.05, CREAM);
-  bed.box(0.08, 0.08, 2.3, 0.95, 2.15, -0.05, CREAM);
-  bed.box(1.5, 0.04, 1.6, 0, 2.2, 0, CREAM);
   F.sofa(spot(api, 8.2, 6.3, Math.PI, r), { w: 2.2, fabric: CREAM, pillows: [BLUSH, CREAM] });
-  const bear = spot(api, 8.2, 6.05, 0, r);
-  bear.ball(0.22, 0, 0.55, 0, "#f3e6d4", { seg: 8 });
-  bear.ball(0.1, 0, 0.72, 0, "#f7efe4", { seg: 6 });
   F.rug(spot(api, 8, 6.6, 0, r), { w: 3.4, d: 2.6, hex: "#f6f1e6" });
-  for (let i = -3; i <= 3; i += 1) {
-    const rug = spot(api, 8, 6.6, 0, r);
-    rug.box(3.1, 0.012, 0.12, 0, 0.02, i * 0.28, i % 2 ? "#efe6d8" : "#f7f3ea");
-  }
   const otto = spot(api, 6.6, 4.3, 0, r);
-  otto.cyl(0.85, 0.85, 0.38, 0, 0.2, 0, CREAM, { tess: 18 });
-  if (!api.low) for (let i = 0; i < 6; i += 1) otto.ball(0.06, Math.sin(i) * 0.18, 0.4, Math.cos(i) * 0.18, "#f3efe6", { seg: 4 });
-  otto.solid(0.85, 0.4, 0.85, 0, 0.2, 0);
-  const side = spot(api, 7.8, 4.15, 0, r);
-  side.cyl(0.38, 0.38, 0.4, 0, 0.22, 0, CREAM, { tess: 12 });
-  side.solid(0.4, 0.4, 0.4, 0, 0.2, 0);
+  otto.cyl(0.72, 0.72, 0.34, 0, 0.18, 0, CREAM, { tess: 18 });
+  otto.solid(0.74, 0.36, 0.74, 0, 0.18, 0);
   const vanity = spot(api, 5.45, 6.4, -Math.PI / 2, r);
-  vanity.box(1.1, 0.75, 0.45, 0, 0.4, 0, CREAM);
-  vanity.box(1.0, 0.7, 0.28, 0, 1.35, 0.08, CREAM);
-  vanity.box(0.45, 0.7, 0.02, 0, 1.4, -0.08, "#f8f4ee");
-  vanity.cyl(0.55, 0.7, 0.03, 0.15, 1.55, -0.12, "#e6c56a", { rx: Math.PI / 2, tess: 18 });
-  vanity.solid(1.1, 0.8, 0.48, 0, 0.4, 0);
+  vanity.box(1.15, 0.08, 0.42, 0, 0.74, 0, LUX.walnut);
+  vanity.box(1.05, 0.62, 0.36, 0, 0.38, 0, LUX.cream);
+  vanity.box(0.7, 0.9, 0.02, 0, 1.55, 0.08, "#e4edf2", { glow: 0.22 });
+  vanity.box(0.78, 0.02, 0.03, 0, 2.02, 0.06, LUX.led, { glow: 0.8 });
+  vanity.solid(1.15, 0.78, 0.44, 0, 0.39, 0);
   const stool = spot(api, 5.9, 6.4, 0, r);
-  stool.cyl(0.32, 0.32, 0.08, 0, 0.42, 0, BLUSH, { tess: 10 });
-  stool.cyl(0.04, 0.04, 0.4, 0, 0.2, 0, "#e6c56a", { tess: 6 });
+  stool.cyl(0.3, 0.3, 0.08, 0, 0.42, 0, CREAM, { tess: 12 });
+  stool.cyl(0.04, 0.04, 0.38, 0, 0.2, 0, LUX.charcoal, { tess: 8 });
   stool.spot("sit", 0, 0.01, 0, { dry: -Math.PI / 2, exit: [0.65, 0], reach: 1.3 });
   F.dresser(spot(api, 5.5, 8.2, -Math.PI / 2, r), { w: 0.9, mirror: false });
-  const ch = spot(api, 7.2, 6.2, 0, r);
-  ch.cyl(0.02, 0.02, 0.4, 0, r.h - 0.25, 0, "#d4af37", { tess: 4 });
-  ch.ring(0.7, 0.035, 0, r.h - 0.5, 0, "#d4af37");
-  for (let i = 0; i < 5; i += 1) {
-    const a = (i / 5) * Math.PI * 2;
-    ch.cyl(0.035, 0.035, 0.14, Math.sin(a) * 0.26, r.h - 0.68, Math.cos(a) * 0.26, "#f6efe2", { tess: 6 });
-    ch.ball(0.035, Math.sin(a) * 0.26, r.h - 0.58, Math.cos(a) * 0.26, "#ffe0a0", { glow: 0.8, seg: 4 });
-  }
-  if (!api.low) {
-    for (let i = 0; i < 12; i += 1) {
-      const z = 4.2 + (i % 4) * 1.2;
-      const hy = 1.1 + Math.floor(i / 4) * 0.7;
-      K.ball(0.08, 5.18, y + hy, z, i % 2 ? "#e7a0b4" : "#f2c9d2", { seg: 5 });
-      K.ball(0.06, 5.22, y + hy - 0.12, z + 0.1, "#7dba78", { seg: 4 });
-    }
-  }
+  linearBar(spot(api, 8.0, 6.4, 0, r), 1.5, r.h - 0.55);
+  F.wallArt(spot(api, 10.7, 6.4, Math.PI / 2, r), { w: 1.1, h: 0.75, y: 1.65, motif: "abstract" });
   return true;
 }
 
 function bedC(r, api) {
-  const { K, ctx } = api;
+  const { K, ctx, low } = api;
   ctx.ceil = r.h;
   const y = r.y;
-  F.bed(spot(api, 8.2, -8.4, Math.PI, r), { w: 1.45, duvet: "#f4f4f4" });
-  const wave = spot(api, 8.2, -8.2, 0, r);
-  for (let i = 0; i < 4; i += 1) wave.box(1.3, 0.04, 0.35, 0, 0.7, -0.2 + i * 0.28, i % 2 ? "#ffffff" : "#e6e6e6");
-  for (const x of [6.3, 10.1]) {
-    const c = spot(api, x, -9.7, 0, r);
-    c.box(0.12, 2.2, 0.06, 0, 1.3, 0, CREAM);
-    c.box(0.35, 1.8, 0.04, 0.2, 1.3, 0, CREAM);
-    c.box(0.28, 1.5, 0.02, 0.15, 1.35, -0.02, "#f7f7f7");
-  }
-  if (!api.low) {
-    for (let i = 0; i < 10; i += 1) {
-      const x = 6.2 + i * 0.85;
-      K.ball(0.05, x, y + r.h - 0.18 - Math.sin(i * 0.7) * 0.08, -6.2, "#fff6d2", { glow: 1, seg: 4 });
-    }
-  }
+  luxCove(K, r, y, r.h - 0.08);
+  luxDownlights(K, r, y, low);
+  const bed = spot(api, 8.2, -8.4, Math.PI, r);
+  walnutHeadboard(bed, 1.45);
+  F.bed(bed, { w: 1.45, duvet: CREAM });
   const desk = spot(api, 13.4, -9.45, Math.PI, r);
-  desk.box(2.2, 0.06, 0.55, 0, 0.78, 0, WOOD);
-  desk.box(2.2, 0.7, 0.5, 0, 0.4, 0.04, CREAM);
-  desk.box(1.4, 0.45, 0.32, -0.3, 1.55, 0.1, CREAM);
-  desk.box(0.7, 0.4, 0.04, 0.55, 1.15, -0.2, "#1c2430");
-  desk.box(0.62, 0.32, 0.02, 0.55, 1.15, -0.23, "#243044", { glow: 0.35 });
-  desk.box(0.45, 0.45, 0.4, 0, 0.48, -0.7, CREAM);
-  desk.solid(2.2, 0.8, 0.55, 0, 0.4, 0);
-  F.plantPot(spot(api, 12.2, -8.6, 0, r), 0, 0, "small");
+  desk.box(2.2, 0.05, 0.55, 0, 0.76, 0, LUX.walnut);
+  desk.box(2.1, 0.68, 0.48, 0, 0.38, 0.02, LUX.cream);
+  desk.box(0.7, 0.4, 0.04, 0.55, 1.12, -0.18, "#1c2430");
+  desk.box(0.62, 0.32, 0.02, 0.55, 1.12, -0.21, "#243044", { glow: 0.35 });
+  desk.box(0.42, 0.42, 0.38, 0, 0.46, -0.68, LUX.cream);
+  desk.solid(2.2, 0.78, 0.55, 0, 0.39, 0);
+  linearBar(spot(api, 10.4, -8.2, 0, r), 2.0, r.h - 0.55);
+  F.wallArt(spot(api, 6.2, -8.0, -Math.PI / 2, r), { w: 1.0, h: 0.7, y: 1.6, motif: "abstract" });
+  minimalPlanter(spot(api, 12.2, -8.6, 0, r), 0.32, 0.3, LUX.charcoal);
   return true;
 }
 
 function bedD(r, api) {
-  const { ctx } = api;
+  const { K, ctx, low } = api;
   ctx.ceil = r.h;
+  const y = r.y;
   // Balcony door is at z = 10, x ≈ -1.5. Furniture stays clear of that opening.
-  F.bed(spot(api, -3.5, 6.4, -Math.PI / 2, r), { w: 1.7, duvet: CREAM });
+  luxCove(K, r, y, r.h - 0.08);
+  luxDownlights(K, r, y, low);
+  const bed = spot(api, -3.5, 6.4, -Math.PI / 2, r);
+  walnutHeadboard(bed, 1.7);
+  F.bed(bed, { w: 1.7, duvet: CREAM });
   const bench = spot(api, -2.1, 6.4, -Math.PI / 2, r);
-  bench.box(1.3, 0.08, 0.4, 0, 0.42, 0, WOOD);
-  bench.box(1.2, 0.06, 0.32, 0, 0.48, 0, "#e7d3c4");
-  for (const x of [-0.5, 0.5]) bench.box(0.06, 0.4, 0.32, x, 0.2, 0, WOOD);
-  bench.solid(1.3, 0.5, 0.42, 0, 0.25, 0);
+  bench.box(1.35, 0.08, 0.4, 0, 0.4, 0, LUX.cream);
+  bench.box(1.28, 0.32, 0.08, 0, 0.2, 0, LUX.charcoal);
+  bench.solid(1.35, 0.46, 0.42, 0, 0.23, 0);
   bench.spot("sit", 0, 0.06, 0, { exit: [0, -0.75], reach: 1.4 });
-  F.wallArt(spot(api, -4.7, 6.4, -Math.PI / 2, r), { w: 1.3, h: 0.8, y: 1.7, motif: "skyline" });
-  for (const x of [-3.9, -3.5, -3.1]) F.pendant(spot(api, x, 6.4, 0, r), 0, 0, r.h, r.h - 0.7, { kind: "globe" });
+  F.wallArt(spot(api, -4.7, 6.4, -Math.PI / 2, r), { w: 1.3, h: 0.8, y: 1.7, motif: "abstract" });
+  linearBar(spot(api, -3.5, 6.4, 0, r), 1.8, r.h - 0.55);
   F.lounger(spot(api, 0.6, 6.2, Math.PI / 2, r));
-  F.plantPot(spot(api, 0.4, 8.2, 0, r), 0, 0, "snake");
+  minimalPlanter(spot(api, 0.4, 8.2, 0, r), 0.34, 0.32, LUX.charcoal);
+  F.rug(spot(api, -2.6, 6.4, 0, r), { w: 3.2, d: 2.4, hex: "#f4efe4" });
   return true;
 }
 
 function laundry(r, api) {
-  const { ctx } = api;
+  const { ctx, K, low } = api;
   ctx.ceil = r.h;
-  // One run along the back wall, facing into the room. The door is on the left wall, so the floor in front of it stays clear.
-  const machines = spot(api, 6.15, 9.35, 0, r);
-  for (const [hy, doorY] of [[0.45, 0.5], [1.4, 1.45]]) {
-    machines.box(0.75, 0.85, 0.62, 0, hy, 0, "#c4b5a4");
-    machines.cyl(0.32, 0.32, 0.05, 0, doorY, -0.32, "#e7eef2", { rx: Math.PI / 2, tess: 16 });
-    machines.cyl(0.18, 0.18, 0.02, 0, doorY, -0.35, "#d5dee6", { rx: Math.PI / 2, tess: 12 });
-    machines.box(0.28, 0.1, 0.02, 0.16, hy + 0.28, -0.33, CREAM);
+  const scene = K.parent.getScene();
+  const { glowWash } = kitchenMats(scene);
+  const OAK = "#c6a06e";
+  const SEAM = "#8a6a42";
+  const LED = "#ffe4b2";
+  const WHITE = "#f4f4f2";
+  const DARK = "#1a1c1f";
+  const TOWEL = "#f3ead8";
+  const CEIL = "#f3ebe0";
+  const FAUCET = "#2a2c30";
+  // Shifted laundry frame. Door is on the west wall (x = r.x0), centered in z.
+  const ix0 = r.x0 + 0.08;
+  const ix1 = r.x1 - 0.08;
+  const iz0 = r.z0 + 0.08;
+  const iz1 = r.z1 - 0.08;
+  const cx = (ix0 + ix1) / 2;
+  const cz = (iz0 + iz1) / 2;
+  const tallD = 0.58;
+  const runD = 0.62;
+  const backX = ix1 - runD;
+  const leftZ = iz1 - tallD;
+  const rightD = 0.60;
+  const rightZ = iz0 + rightD;
+
+  // Warm cream ceiling and one recessed downlight, covering the default grid.
+  const room = spot(api, cx, cz, 0, r);
+  room.box(ix1 - ix0 + 0.1, 0.03, iz1 - iz0 + 0.1, 0, r.h - 0.035, 0, CEIL, { glow: 0.26 });
+  room.cyl(0.12, 0.12, 0.014, 0.05, r.h - 0.048, -0.1, "#fff6e4", { glow: 1, tess: 12 });
+
+  const wood = (p, w, h, d, lx, hy, lz) => p.fbox(w, h, d, lx, hy, lz, "walnut", OAK, "#000");
+  const seams = (p, w, h, y, lz, count, mid = 0) => {
+    const step = w / count;
+    for (let i = 1; i < count; i += 1) p.box(0.008, h - 0.02, 0.006, mid - w / 2 + i * step, y, lz, SEAM);
+  };
+
+  // ---- Tall left wardrobe on the south wall (left when walking in from the door) ----
+  const left = spot(api, (ix0 + 0.28 + backX) / 2, iz1, Math.PI, r);
+  const tallW = backX - (ix0 + 0.28);
+  wood(left, tallW, r.h - 0.08, tallD, 0, (r.h - 0.08) / 2, tallD / 2);
+  seams(left, tallW, r.h - 0.12, (r.h - 0.08) / 2, tallD + 0.004, 3);
+  left.box(0.018, 0.72, 0.028, tallW / 2 - 0.12, 1.18, tallD + 0.012, DARK);
+  left.solid(tallW, r.h - 0.08, tallD, 0, (r.h - 0.08) / 2, tallD / 2);
+
+  // ---- Back wall: two white front-loaders under a continuous wood counter ----
+  const back = spot(api, ix1, cz, -Math.PI / 2, r);
+  const backZ0 = rightZ;
+  const backZ1 = leftZ;
+  const backLen = backZ1 - backZ0;
+  const backMid = (backZ0 + backZ1) / 2 - cz;
+  const washX = 1.74;
+  const dryX = 1.10;
+  wood(back, backLen, 0.08, runD - 0.04, backMid, 0.04, runD / 2);
+  // Lower wood cabinets north of the machines, plus a filler south of them against the wardrobe.
+  const cabN0 = backZ0 - cz;
+  const cabN1 = dryX - 0.32;
+  const cabN = cabN1 - cabN0;
+  const cabNMid = (cabN0 + cabN1) / 2;
+  if (cabN > 0.2) {
+    wood(back, cabN, 0.78, runD, cabNMid, 0.47, runD / 2);
+    seams(back, cabN, 0.74, 0.47, runD + 0.004, Math.max(2, Math.round(cabN / 0.48)), cabNMid);
   }
-  machines.box(0.8, 0.38, 0.34, 0, 2.12, 0.06, CREAM);
-  machines.solid(0.78, 2.2, 0.62, 0, 1.12, 0.04);
-  const art = spot(api, 5.22, 8.7, -Math.PI / 2, r);
-  for (const hy of [1.15, 1.9]) {
-    art.box(0.5, 0.42, 0.03, 0, hy, 0, WOOD);
-    art.box(0.38, 0.3, 0.01, 0, hy, -0.02, "#f3e6d4");
-    art.ball(0.08, -0.06, hy + 0.04, -0.03, "#e07a3a", { seg: 5 });
-    art.ball(0.06, 0.08, hy - 0.04, -0.03, "#c45a28", { seg: 5 });
+  const cabS0 = washX + 0.32;
+  const cabS1 = backZ1 - cz;
+  const cabS = cabS1 - cabS0;
+  if (cabS > 0.08) wood(back, cabS, 0.78, runD, (cabS0 + cabS1) / 2, 0.47, runD / 2);
+  const machine = (lx) => {
+    back.box(0.60, 0.84, 0.58, lx, 0.46, 0.31, WHITE);
+    back.box(0.60, 0.09, 0.02, lx, 0.835, 0.605, "#ececea");
+    back.box(0.18, 0.035, 0.012, lx + 0.16, 0.835, 0.618, DARK);
+    back.cyl(0.028, 0.028, 0.012, lx - 0.18, 0.835, 0.618, "#c8ccd0", { rx: Math.PI / 2, tess: 10 });
+    back.cyl(0.46, 0.46, 0.035, lx, 0.42, 0.608, DARK, { rx: Math.PI / 2, tess: 20 });
+    back.cyl(0.34, 0.34, 0.016, lx, 0.42, 0.624, "#3d4650", { rx: Math.PI / 2, tess: 16 });
+    back.cyl(0.10, 0.10, 0.012, lx + 0.18, 0.42, 0.632, "#d8dde2", { rx: Math.PI / 2, tess: 12 });
+  };
+  machine(washX);
+  machine(dryX);
+  wood(back, backLen + 0.04, 0.04, runD + 0.04, backMid, 0.90, runD / 2 + 0.01);
+  back.box(backLen, 0.12, 0.02, backMid, 0.98, 0.02, "#efe6d8", { glow: 0.16 });
+  wood(back, backLen, 1.58, 0.38, backMid, 2.39, 0.19);
+  seams(back, backLen, 1.54, 2.39, 0.384, Math.max(3, Math.round(backLen / 0.7)), backMid);
+  back.box(backLen - 0.06, 0.03, 0.04, backMid, 1.545, 0.34, LED, { glow: 1 });
+  back.box(backLen - 0.08, 0.36, 0.012, backMid, 1.34, 0.03, "#ffd7a0", { glow: 0.42 });
+  if (!low) back.box(backLen - 0.04, 0.58, 0.004, backMid, 1.28, 0.028, null, { material: glowWash });
+  back.solid(backLen, 0.92, runD, backMid, 0.46, runD / 2);
+  back.solid(backLen, 1.58, 0.38, backMid, 2.39, 0.19);
+
+  // Folded towels, greenery, and bottles on the back counter.
+  back.box(0.28, 0.05, 0.20, -1.35, 0.945, 0.28, TOWEL);
+  back.box(0.26, 0.045, 0.18, -1.35, 0.992, 0.28, "#efe4cc");
+  back.box(0.24, 0.04, 0.17, -1.35, 1.034, 0.28, TOWEL);
+  back.cyl(0.07, 0.09, 0.16, -0.92, 1.00, 0.26, "#e8e2d6", { tess: 10 });
+  for (const [ox, oy, oz, s, col] of [[0, 0.16, 0, 0.10, "#3f6e3f"], [-0.05, 0.13, 0.02, 0.07, "#52824d"], [0.05, 0.14, -0.02, 0.07, "#477844"], [0.01, 0.22, -0.03, 0.06, "#5e8f58"]]) {
+    back.ball(s * 2, -0.92 + ox, 1.00 + oy, 0.26 + oz, col, { seg: 6 });
   }
-  const sink = spot(api, 7.75, 9.35, 0, r);
-  sink.box(1.7, 0.78, 0.52, 0, 0.42, 0, CREAM);
-  sink.box(1.6, 0.05, 0.54, 0, 0.84, 0, STONE);
-  sink.box(0.42, 0.08, 0.3, 0, 0.86, -0.02, "#e4e8ea");
-  sink.cyl(0.03, 0.03, 0.26, 0.12, 1.05, -0.02, "#c5ccd2", { tess: 6 });
-  sink.cyl(0.03, 0.03, 0.14, 0.12, 1.16, -0.08, "#c5ccd2", { rx: Math.PI / 2, tess: 6 });
-  sink.cyl(0.08, 0.1, 0.14, -0.4, 0.94, -0.02, CREAM, { tess: 8 });
-  sink.cyl(0.015, 0.015, 0.28, -0.4, 1.16, -0.02, "#8a6a42", { tess: 4, rx: 0.18 });
-  sink.cyl(0.012, 0.012, 0.22, -0.32, 1.12, 0.02, "#a08050", { tess: 4, rx: -0.22 });
-  sink.box(1.45, 0.04, 0.2, 0, 1.4, -0.02, WOOD);
-  sink.box(1.45, 0.04, 0.2, 0, 1.7, -0.02, WOOD);
-  for (const [x, hy] of [[-0.35, 1.44], [0.12, 1.44], [0.42, 1.44], [-0.15, 1.74]]) {
-    sink.cyl(0.09, 0.09, 0.14, x, hy, -0.02, CREAM, { tess: 8 });
+  for (const [bx, bh, col] of [[-0.52, 0.20, "#d8c49a"], [-0.42, 0.16, "#f0ebe3"], [-0.33, 0.18, "#c9b48a"]]) {
+    back.cyl(0.028, 0.034, bh, bx, 0.92 + bh / 2, 0.24, col, { tess: 8 });
+    back.cyl(0.012, 0.016, 0.03, bx, 0.92 + bh + 0.015, 0.24, "#8a7358", { tess: 6 });
   }
-  sink.cyl(0.07, 0.07, 0.2, 0.5, 1.82, -0.02, CREAM, { rx: Math.PI / 2, tess: 8 });
-  sink.ball(0.12, -0.12, 1.66, -0.02, "#6fa86a", { seg: 6 });
-  sink.solid(1.7, 0.9, 0.52, 0, 0.45, 0.02);
-  const basket = spot(api, 7.3, 6.3, 0, r);
-  basket.box(0.55, 0.28, 0.4, 0, 0.16, 0, CREAM);
-  basket.box(0.48, 0.06, 0.32, 0, 0.28, 0, "#7eb8b0");
-  basket.ball(0.12, -0.08, 0.32, 0, "#3d8fbf", { seg: 5 });
-  basket.ball(0.1, 0.1, 0.3, 0.05, "#8fd0c4", { seg: 5 });
-  basket.solid(0.5, 0.28, 0.36, 0, 0.14, 0);
+
+  // ---- Right wall: wrapping wood counter, undermount sink, and tall dark faucet ----
+  const right = spot(api, (ix0 + 0.35 + backX) / 2, iz0, 0, r);
+  const rightW = backX - (ix0 + 0.35);
+  wood(right, rightW, 0.08, rightD - 0.04, 0, 0.04, rightD / 2);
+  wood(right, rightW, 0.78, rightD, 0, 0.47, rightD / 2);
+  seams(right, rightW, 0.74, 0.47, rightD + 0.004, Math.max(3, Math.round(rightW / 0.5)));
+  wood(right, rightW + 0.04, 0.04, rightD + 0.04, 0, 0.90, rightD / 2 + 0.01);
+  right.box(rightW, 0.12, 0.02, 0, 0.98, 0.02, "#efe6d8", { glow: 0.16 });
+  wood(right, rightW, 1.58, 0.38, 0, 2.39, 0.19);
+  seams(right, rightW, 1.54, 2.39, 0.384, Math.max(3, Math.round(rightW / 0.7)));
+  right.box(rightW - 0.06, 0.03, 0.04, 0, 1.545, 0.34, LED, { glow: 1 });
+  right.box(rightW - 0.08, 0.36, 0.012, 0, 1.34, 0.03, "#ffd7a0", { glow: 0.42 });
+  if (!low) right.box(rightW - 0.04, 0.58, 0.004, 0, 1.28, 0.028, null, { material: glowWash });
+  // Slim undermount sink toward the back of the right run, with a tall dark faucet.
+  const sinkX = rightW / 2 - 0.55;
+  right.box(0.46, 0.018, 0.30, sinkX, 0.905, rightD / 2 + 0.02, DARK);
+  right.box(0.40, 0.06, 0.24, sinkX, 0.875, rightD / 2 + 0.02, "#2c3136");
+  right.cyl(0.022, 0.026, 0.32, sinkX, 1.08, 0.12, FAUCET, { tess: 8 });
+  right.cyl(0.018, 0.018, 0.16, sinkX, 1.22, 0.20, FAUCET, { rx: Math.PI / 2, tess: 8 });
+  right.cyl(0.016, 0.02, 0.05, sinkX + 0.12, 0.945, 0.14, FAUCET, { tess: 8 });
+  right.solid(rightW, 0.92, rightD, 0, 0.46, rightD / 2);
+  right.solid(rightW, 1.58, 0.38, 0, 2.39, 0.19);
+
+  r.occ.push(
+    [ix0 + 0.28, leftZ, backX, iz1],
+    [backX, backZ0, ix1, backZ1],
+    [ix0 + 0.35, iz0, backX, rightZ],
+  );
   return true;
 }
 
@@ -1327,7 +1478,7 @@ function basement(r, api) {
   if (!low) {
     F.lounger(spot(api, 8.15, 4.2, Math.PI / 2, r));
     F.lounger(spot(api, 8.15, 7.2, Math.PI / 2, r));
-    for (const z of [3.2, 5.4, 8.2]) F.plantPot(spot(api, 8.3, z, 0, r), 0, 0, z === 5.4 ? "palm" : "fiddle");
+    for (const z of [3.2, 5.4, 8.2]) F.plantPot(spot(api, 8.3, z, 0, r), 0, 0, "fiddle");
   }
   F.sofa(spot(api, 13.2, 6.4, -Math.PI / 2, r), { w: 2.8, fabric: CREAM, pillows: [CREAM, "#e7d3c4"] });
   F.sofa(spot(api, 14.9, 8.2, 0, r), { w: 2.2, fabric: CREAM, pillows: [CREAM] });
@@ -1376,31 +1527,30 @@ function basement(r, api) {
   F.rug(spot(api, -10, 9.6, 0, r), { w: 3.6, d: 2.6, hex: "#f3eee4" });
   F.sofa(spot(api, -10, 11.1, 0, r), { w: 3, fabric: CREAM, pillows: ["#b7c9dc", CREAM] });
   F.coffeeTable(spot(api, -10, 9.5, 0, r), { w: 1.0, round: true, top: CREAM });
-  F.plantPot(spot(api, -12.3, 11.3, 0, r), 0, 0, "palm");
+  F.plantPot(spot(api, -12.3, 11.3, 0, r), 0, 0, "fiddle");
   return true;
 }
 
 function diningRoom(r, api) {
-  const { K, ctx } = api;
+  const { K, ctx, low } = api;
   ctx.ceil = r.h;
   const y = r.y;
-  for (const x of [-14.2, -11.2, -8.2]) K.box(0.12, 0.14, r.z1 - r.z0 - 0.5, x, y + r.h - 0.16, (r.z0 + r.z1) / 2, WOOD);
+  luxCove(K, r, y, r.h - 0.08);
+  luxDownlights(K, r, y, low);
   for (const x of [-14.4, -7.2]) {
     const z = -4.22;
-    K.box(1.4, 1.6, 0.03, x, y + 1.6, z, "#f3f0ea");
-    K.box(1.52, 0.04, 0.04, x, y + 0.82, z, CREAM);
-    K.box(1.52, 0.04, 0.04, x, y + 2.38, z, CREAM);
-    K.box(0.04, 1.58, 0.04, x - 0.74, y + 1.6, z, CREAM);
-    K.box(0.04, 1.58, 0.04, x + 0.74, y + 1.6, z, CREAM);
+    K.box(1.5, 1.05, 0.03, x, y + 1.7, z, "#efe8dc");
+    K.box(1.56, 0.02, 0.02, x, y + 2.24, z, LUX.charcoal);
   }
-  for (let i = 0; i < 6; i += 1) K.box(0.06, 2.6, 0.08, -15.2 + i * 1.5, y + 1.6, -9.85, "#1a1c20");
+  K.box(r.x1 - r.x0 - 0.5, 2.55, 0.05, (r.x0 + r.x1) / 2, y + 1.4, r.z0 + 0.12, LUX.walnut);
   const cab = spot(api, -15.55, -7, Math.PI / 2, r);
   cab.box(2.2, 2.3, 0.08, 0, 1.35, 0, "#1a1c20");
   cab.box(2.0, 2.05, 0.03, 0, 1.35, -0.04, "#d5e6ee", { alpha: 0.35 });
   for (const hy of [0.7, 1.25, 1.8]) cab.box(1.9, 0.04, 0.28, 0, hy, 0.08, "#3a3d44");
   cab.solid(2.2, 2.3, 0.35, 0, 1.2, 0.05);
   const table = spot(api, -11, -7.1, 0, r);
-  table.box(3.3, 0.06, 1.02, 0, 0.74, 0, "#2a241c");
+  table.box(3.3, 0.05, 1.02, 0, 0.74, 0, LUX.stone);
+  table.box(3.22, 0.04, 0.94, 0, 0.7, 0, LUX.walnut);
   table.box(2.4, 0.012, 0.38, 0, 0.78, 0, "#f4f1ea");
   for (const [x, z] of [[-1.45, -0.38], [1.45, -0.38], [-1.45, 0.38], [1.45, 0.38]]) table.box(0.04, 0.7, 0.04, x, 0.36, z, "#1a1c20");
   for (const x of [-1.15, -0.35, 0.45, 1.15]) table.cyl(0.16, 0.16, 0.02, x, 0.8, 0.28, CREAM, { tess: 10 });
@@ -1411,20 +1561,15 @@ function diningRoom(r, api) {
   F.rug(spot(api, -11, -7.1, 0, r), { w: 4.4, d: 2.6, hex: "#f6f1e6" });
   const seats = [[-12.1, -7.95, 0], [-9.9, -7.95, 0], [-12.1, -6.25, Math.PI], [-9.9, -6.25, Math.PI], [-12.95, -7.1, -Math.PI / 2], [-9.05, -7.1, Math.PI / 2]];
   for (const [x, z, ry] of seats) armChair(spot(api, x, z, ry, r));
-  const light = spot(api, -11, -7.1, 0, r);
-  light.box(2.6, 0.05, 0.05, 0, 2.35, 0, "#1a1c20");
-  for (let i = 0; i < 5; i += 1) {
-    const x = -1.0 + i * 0.5;
-    light.cyl(0.012, 0.012, 0.28, x, 2.15, 0, "#1a1c20", { tess: 4 });
-    light.ball(0.14, x, 1.95, 0, "#e8c56a", { glow: 0.7, seg: 6 });
-  }
+  linearBar(spot(api, -11, -7.1, 0, r), 2.4, 2.35);
   const board = spot(api, -7.3, -4.42, Math.PI, r);
-  board.box(2.3, 0.75, 0.45, 0, 0.5, 0, "#2a241c");
-  board.solid(2.3, 0.8, 0.48, 0, 0.4, 0);
+  board.box(2.3, 0.08, 0.42, 0, 0.78, 0, LUX.walnut);
+  board.box(2.2, 0.68, 0.38, 0, 0.38, 0, LUX.cream);
+  board.box(2.05, 0.02, 0.04, 0, 0.04, -0.12, LUX.led, { glow: 0.8 });
+  board.solid(2.3, 0.82, 0.44, 0, 0.41, 0);
   F.wallArt(board, { w: 0.7, h: 0.55, y: 1.55, motif: "abstract" });
-  F.wallArt(board.sub(0.9, 0), { w: 0.55, h: 0.7, y: 1.55, motif: "palm" });
-  board.box(0.06, 0.55, 0.04, -1.15, 1.45, -0.02, "#e8c56a", { glow: 0.35 });
-  F.plantPot(spot(api, -5.7, -4.7, 0, r), 0, 0, "fiddle");
+  F.wallArt(board.sub(0.9, 0), { w: 0.55, h: 0.7, y: 1.55, motif: "abstract" });
+  modernOliveTree(spot(api, -5.7, -4.7, 0, r), low);
   return true;
 }
 

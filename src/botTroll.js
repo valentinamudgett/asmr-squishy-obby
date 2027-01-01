@@ -122,6 +122,7 @@ export function bindTrolls(scene, { course, bots, online, social, coins, audio, 
   };
   for (const button of trollMeButtons) button.addEventListener("click", () => setTrollMe(button.dataset.trollMe === "on"));
   setTrollMe(trollMe);
+  openButton.hidden = !canTroll();
 
   const actionButtons = TROLLS.map((troll) => {
     const button = document.createElement("button");
@@ -273,7 +274,7 @@ export function bindTrolls(scene, { course, bots, online, social, coins, audio, 
     const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
     const near = bots.count
       ? bots.runners
-          .filter((runner) => runner.friend && !runner.jailed && !runner.away)
+          .filter((runner) => runner.shown && !runner.jailed && !runner.away)
           .map((runner) => ({ key: `bot:${runner.regular.id}`, id: runner.regular.id, name: runner.regular.name, runner }))
           .sort(byName)
       : [];
@@ -518,7 +519,7 @@ export function bindTrolls(scene, { course, bots, online, social, coins, audio, 
     if (!force && (checkpointGrace > 0 || !self.steady())) return false;
     const you = self.foot();
     const nearby = bots.runners.filter((runner) => {
-      if (!runner.friend || !runner.shown || runner.trolled || runner.jailed || runner.away) return false;
+      if (!runner.shown || runner.trolled || runner.jailed || runner.away) return false;
       const dx = runner.pose.x - you.x;
       const dy = runner.pose.y - you.y;
       const dz = runner.pose.z - you.z;

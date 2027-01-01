@@ -2,7 +2,9 @@ import { Axis, Color3, DynamicTexture, MeshBuilder, PointLight, StandardMaterial
 import { spendCoins } from "./coins.js";
 import { recordKit } from "./cityMap.js";
 import { createPeople } from "./cityPeople.js";
-import { createSign, mergeByMaterial } from "./cityProps.js";
+import { createSign, mergeByMaterial, shopAwning, shopEntry, shopPane } from "./cityProps.js";
+import { CAT_LOOKS, DOG_LOOKS, drawPetPreview, lookFromShopId, petLook, shopPetId } from "./cityPets.js";
+import { makeButton, makeSheet } from "./cityShared.js";
 import { t } from "./i18n.js";
 import { FOOT_OFFSET } from "./player.js";
 
@@ -31,15 +33,22 @@ const TOYS = [
 ];
 /** Plush pups sold at the pet shop. Buying one saves it and it follows you. */
 const PETS = [
-  { id: "shiba", nameKey: "store.petShiba", price: 80, body: "#e39a45", belly: "#f6e2c0", ear: "#c47832", accent: "#f3d7b0", earStyle: "point", tail: "curl" },
-  { id: "corgi", nameKey: "store.petCorgi", price: 65, body: "#e0a15a", belly: "#f7f3ea", ear: "#c48440", accent: "#f4efe4", earStyle: "point", tail: "nub", short: true },
-  { id: "husky", nameKey: "store.petHusky", price: 95, body: "#7f8b98", belly: "#f4f7fb", ear: "#4e5964", accent: "#d5dde6", earStyle: "point", tail: "bush" },
-  { id: "puppy", nameKey: "store.petPuppy", price: 40, body: "#f0d2a4", belly: "#fff6ea", ear: "#e2b07a", accent: "#fff8f0", earStyle: "flop", tail: "small" },
+  { ...DOG_LOOKS[0], price: 80 },
+  { ...DOG_LOOKS[1], price: 65 },
+  { ...DOG_LOOKS[3], price: 95 },
+  { ...DOG_LOOKS[2], price: 40 },
 ];
+/** Fluffy kittens sold beside the pups. Prices stay in the same range as the dogs. */
+const CATS = [
+  { ...CAT_LOOKS[0], id: "catGrey", price: 50 },
+  { ...CAT_LOOKS[1], id: "catTabby", price: 55 },
+  { ...CAT_LOOKS[2], id: "catWhite", price: 50 },
+];
+const SHOP_PETS = [...PETS, ...CATS];
 /** Pets the shop used to sell. Saved ones still follow; they are not on the counter anymore. */
 const LEGACY_PETS = [
-  { id: "dog", simple: true, body: "#e6c9a0", belly: "#fff1dc" },
-  { id: "cat", simple: true, body: "#f4a261", belly: "#fff6ea" },
+  { id: "dog", simple: true, body: "#d4a05c", belly: "#f6e4c8", ear: "#c48948", accent: "#e8c49a", look: "poodle", earStyle: "curl", tail: "puff" },
+  { id: "cat", simple: true, cat: true, body: "#b7c2cc", belly: "#f3f6f8", ear: "#9aa6b2", accent: "#e8eef2" },
   { id: "capybara", simple: true, body: "#c4a574", belly: "#b8865c" },
 ];
 const SUPPLIES = [
@@ -49,38 +58,118 @@ const SUPPLIES = [
 ];
 
 function petById(id) {
-  return PETS.find((pet) => pet.id === id) ?? LEGACY_PETS.find((pet) => pet.id === id) ?? null;
+  return SHOP_PETS.find((pet) => pet.id === id) ?? LEGACY_PETS.find((pet) => pet.id === id) ?? null;
 }
 
-/** A chunky plush pup facing +z. `y` is the floor under its paws. */
+function isCatSpec(spec) {
+  return Boolean(spec?.cat) || spec?.id === "cat" || String(spec?.id ?? "").startsWith("cat");
+}
+
+const PUP_EYE = "#1a1412";
+const PUP_NOSE = "#1c1614";
+const PUP_SHINE = "#ffffff";
+
+/** Soft fluff puffs around a core, same coat color so the body stays unmarked. */
+function fluffCoat(kit, x, y, z, s, hex, extra = 0) {
+  kit.ball(0.22 * s, x - 0.16 * s, y + 0.02 * s, z + 0.02 * s, hex, { sy: 0.88, sz: 1.05, seg: 7 });
+  kit.ball(0.22 * s, x + 0.16 * s, y + 0.02 * s, z + 0.02 * s, hex, { sy: 0.88, sz: 1.05, seg: 7 });
+  kit.ball(0.24 * s, x, y + 0.04 * s, z - 0.16 * s, hex, { seg: 7 });
+  kit.ball(0.16 * s, x, y + 0.1 * s, z + 0.08 * s, hex, { sy: 0.7, seg: 7 });
+  if (extra) {
+    kit.ball(0.14 * s, x - 0.12 * s, y + 0.1 * s, z - 0.08 * s, hex, { seg: 6 });
+    kit.ball(0.14 * s, x + 0.12 * s, y + 0.1 * s, z - 0.08 * s, hex, { seg: 6 });
+    kit.ball(0.13 * s, x, y - 0.02 * s, z + 0.16 * s, hex, { sy: 0.75, seg: 6 });
+  }
+}
+
+/** A fluffy plush pup facing +z. `y` is the floor under its paws. */
 function plushPup(kit, spec, x, y, z, scale = 1) {
   const s = scale;
-  const bodyY = y + (spec.short ? 0.2 : 0.26) * s;
-  kit.ball(0.46 * s, x, bodyY, z, spec.body, { sx: spec.short ? 1.2 : 0.95, sy: spec.short ? 0.7 : 0.82, sz: spec.short ? 1.35 : 1.5 });
-  kit.ball(0.32 * s, x, bodyY - 0.04 * s, z + 0.02 * s, spec.belly, { sx: 0.7, sy: 0.5, sz: 1.05 });
-  if (spec.id === "husky") kit.ball(0.3 * s, x, bodyY + 0.04 * s, z - 0.04 * s, "#5c6770", { sx: 0.8, sy: 0.4, sz: 0.95 });
-  const legH = (spec.short ? 0.09 : 0.13) * s;
-  for (const [lx, lz] of [[-0.12, 0.14], [0.12, 0.14], [-0.1, -0.16], [0.1, -0.16]]) {
-    kit.cyl(0.07 * s, 0.08 * s, legH, x + lx * s, y + legH / 2, z + lz * s, spec.belly, { tess: 6 });
+  const curly = spec.look === "poodle" || spec.look === "fluff";
+  const bodyY = y + (spec.short ? 0.18 : 0.24) * s;
+  kit.ball(0.42 * s, x, bodyY, z, spec.body, { sx: spec.short ? 1.16 : 1.02, sy: spec.short ? 0.78 : 0.88, sz: spec.short ? 1.22 : 1.36 });
+  kit.ball(0.28 * s, x, bodyY - 0.03 * s, z + 0.1 * s, spec.belly, { sx: 0.86, sy: 0.68, sz: 0.92 });
+  fluffCoat(kit, x, bodyY, z, s, spec.body, curly ? 1 : 0);
+  if (spec.look === "corgi") kit.ball(0.2 * s, x, bodyY - 0.02 * s, z + 0.16 * s, spec.belly, { sx: 0.7, sy: 0.62, sz: 0.7 });
+  const paw = spec.look === "corgi" ? spec.belly : spec.body;
+  for (const [lx, lz] of [[-0.11, 0.13], [0.11, 0.13], [-0.1, -0.14], [0.1, -0.14]]) {
+    kit.ball((spec.short ? 0.1 : 0.12) * s, x + lx * s, y + 0.055 * s, z + lz * s, paw, { sy: 1.12, seg: 7 });
   }
-  const hy = bodyY + (spec.short ? 0.12 : 0.16) * s;
-  const hz = z + 0.3 * s;
-  kit.ball((spec.short ? 0.34 : 0.3) * s, x, hy, hz, spec.body);
-  kit.ball(0.14 * s, x, hy - 0.02 * s, hz + 0.12 * s, spec.belly, { sz: 1.2 });
-  kit.ball(0.055 * s, x, hy - 0.01 * s, hz + 0.18 * s, "#2a2220");
-  if (spec.id === "husky") kit.ball(0.1 * s, x, hy + 0.05 * s, hz + 0.08 * s, spec.belly, { sy: 0.55, sz: 1.2 });
+  const hy = bodyY + (spec.short ? 0.16 : 0.2) * s;
+  const hz = z + 0.28 * s;
+  kit.ball((spec.short ? 0.34 : 0.32) * s, x, hy, hz, spec.body);
+  for (const side of [-1, 1]) kit.ball(0.16 * s, x + side * 0.12 * s, hy - 0.02 * s, hz + 0.02 * s, spec.body, { seg: 7 });
+  if (curly) {
+    kit.ball(0.18 * s, x, hy + 0.12 * s, hz - 0.02 * s, spec.body, { seg: 7 });
+    kit.ball(0.12 * s, x - 0.09 * s, hy + 0.1 * s, hz + 0.03 * s, spec.body, { seg: 6 });
+    kit.ball(0.12 * s, x + 0.09 * s, hy + 0.1 * s, hz + 0.03 * s, spec.body, { seg: 6 });
+  }
+  kit.ball(0.16 * s, x, hy - 0.04 * s, hz + 0.13 * s, spec.belly, { sx: 0.95, sy: 0.74, sz: 1.16 });
+  kit.ball(0.05 * s, x, hy - 0.03 * s, hz + 0.2 * s, PUP_NOSE, { seg: 7 });
   for (const side of [-1, 1]) {
-    kit.ball(0.042 * s, x + side * 0.07 * s, hy + 0.035 * s, hz + 0.1 * s, "#1b1418");
-    kit.ball(0.015 * s, x + side * 0.075 * s, hy + 0.042 * s, hz + 0.118 * s, "#ffffff");
-    if (spec.earStyle === "flop") kit.ball(0.1 * s, x + side * 0.15 * s, hy - 0.02 * s, hz, spec.ear, { sx: 0.65, sy: 1.25, sz: 0.4 });
-    else kit.box((spec.short ? 0.1 : 0.07) * s, (spec.short ? 0.16 : 0.15) * s, 0.045 * s, x + side * 0.1 * s, hy + 0.15 * s, hz - 0.02 * s, spec.ear, { rz: side * -0.4 });
+    kit.ball(0.052 * s, x + side * 0.07 * s, hy + 0.03 * s, hz + 0.12 * s, PUP_EYE, { seg: 7 });
+    kit.ball(0.016 * s, x + side * 0.078 * s, hy + 0.04 * s, hz + 0.138 * s, PUP_SHINE, { seg: 6 });
+    if (spec.earStyle === "flop") kit.ball(0.12 * s, x + side * 0.16 * s, hy - 0.04 * s, hz - 0.02 * s, spec.ear, { sx: 0.55, sy: 1.32, sz: 0.46, seg: 7 });
+    else if (spec.earStyle === "curl") {
+      kit.ball(0.14 * s, x + side * 0.17 * s, hy - 0.02 * s, hz - 0.02 * s, spec.ear, { sx: 0.72, sy: 1.18, sz: 0.55, seg: 7 });
+      kit.ball(0.1 * s, x + side * 0.18 * s, hy - 0.1 * s, hz + 0.01 * s, spec.body, { sy: 0.92, seg: 6 });
+    } else if (spec.earStyle === "soft") kit.ball(0.1 * s, x + side * 0.1 * s, hy + 0.14 * s, hz - 0.02 * s, spec.ear, { sx: 0.72, sy: 1.05, sz: 0.46, seg: 7 });
+    else kit.ball(0.09 * s, x + side * 0.1 * s, hy + 0.14 * s, hz - 0.02 * s, spec.ear, { sx: 0.7, sy: 1.28, sz: 0.42, rz: side * -0.28, seg: 7 });
   }
-  if (spec.tail === "curl") {
+  if (spec.tail === "puff") {
+    kit.ball(0.12 * s, x, bodyY + 0.08 * s, z - 0.28 * s, spec.body, { seg: 7 });
+    kit.ball(0.08 * s, x + 0.04 * s, bodyY + 0.14 * s, z - 0.22 * s, spec.accent, { seg: 6 });
+  } else if (spec.tail === "curl") {
     kit.ball(0.11 * s, x + 0.08 * s, bodyY + 0.1 * s, z - 0.26 * s, spec.body);
     kit.ball(0.07 * s, x, bodyY + 0.18 * s, z - 0.2 * s, spec.accent);
-  } else if (spec.tail === "bush") kit.ball(0.16 * s, x, bodyY + 0.06 * s, z - 0.32 * s, spec.accent, { sz: 1.35, sy: 0.65 });
-  else if (spec.tail === "nub") kit.ball(0.07 * s, x, bodyY + 0.05 * s, z - 0.26 * s, spec.accent);
-  else kit.cyl(0.035 * s, 0.055 * s, 0.12 * s, x, bodyY + 0.06 * s, z - 0.26 * s, spec.accent, { rx: 0.9, tess: 6 });
+  } else if (spec.tail === "bush") kit.ball(0.18 * s, x, bodyY + 0.06 * s, z - 0.32 * s, spec.accent, { sz: 1.3, sy: 0.72, seg: 7 });
+  else if (spec.tail === "nub") kit.ball(0.07 * s, x, bodyY + 0.05 * s, z - 0.26 * s, spec.accent, { seg: 7 });
+  else kit.ball(0.08 * s, x, bodyY + 0.05 * s, z - 0.26 * s, spec.accent, { sz: 1.15, seg: 7 });
+}
+
+/** A round-faced fluffy kitten. Even coat, small ears, dark eyes and nose, no extra marks. */
+function plushKitten(kit, spec, x, y, z, scale = 1) {
+  const s = scale;
+  const bodyY = y + 0.2 * s;
+  kit.ball(0.36 * s, x, bodyY, z, spec.body, { sx: 0.95, sy: 0.86, sz: 1.28 });
+  kit.ball(0.24 * s, x, bodyY - 0.03 * s, z + 0.06 * s, spec.belly, { sx: 0.78, sy: 0.62, sz: 0.95 });
+  fluffCoat(kit, x, bodyY, z, s * 0.92, spec.body, 1);
+  for (const [lx, lz] of [[-0.1, 0.12], [0.1, 0.12], [-0.09, -0.12], [0.09, -0.12]]) {
+    kit.ball(0.1 * s, x + lx * s, y + 0.05 * s, z + lz * s, spec.body, { sy: 1.08, seg: 7 });
+  }
+  const hy = bodyY + 0.18 * s;
+  const hz = z + 0.24 * s;
+  kit.ball(0.3 * s, x, hy, hz, spec.body);
+  for (const side of [-1, 1]) kit.ball(0.14 * s, x + side * 0.11 * s, hy - 0.02 * s, hz + 0.02 * s, spec.body, { seg: 7 });
+  kit.ball(0.16 * s, x, hy + 0.1 * s, hz - 0.02 * s, spec.body, { seg: 7 });
+  kit.ball(0.13 * s, x, hy - 0.04 * s, hz + 0.12 * s, spec.belly, { sx: 0.95, sy: 0.7, sz: 1.1 });
+  kit.ball(0.04 * s, x, hy - 0.03 * s, hz + 0.18 * s, PUP_NOSE, { seg: 7 });
+  for (const side of [-1, 1]) {
+    kit.ball(0.05 * s, x + side * 0.065 * s, hy + 0.03 * s, hz + 0.11 * s, PUP_EYE, { seg: 7 });
+    kit.ball(0.015 * s, x + side * 0.072 * s, hy + 0.038 * s, hz + 0.126 * s, PUP_SHINE, { seg: 6 });
+    kit.cyl(0, 0.09 * s, 0.1 * s, x + side * 0.08 * s, hy + 0.14 * s, hz - 0.02 * s, spec.ear, { tess: 5, rz: side * -0.22 });
+  }
+  if (spec.tabby) {
+    kit.ball(0.05 * s, x - 0.12 * s, bodyY + 0.08 * s, z + 0.02 * s, spec.ear, { sx: 0.4, sy: 0.28, sz: 1.05, seg: 6 });
+    kit.ball(0.05 * s, x + 0.12 * s, bodyY + 0.08 * s, z + 0.02 * s, spec.ear, { sx: 0.4, sy: 0.28, sz: 1.05, seg: 6 });
+    kit.ball(0.04 * s, x, hy + 0.08 * s, hz - 0.04 * s, spec.ear, { sx: 0.7, sy: 0.22, sz: 0.4, seg: 6 });
+  }
+  kit.ball(0.07 * s, x, bodyY + 0.08 * s, z - 0.28 * s, spec.body, { sz: 1.8, sy: 0.7, seg: 7 });
+}
+
+/** A little capybara follower: barrel body, blunt snout, small round ears. */
+function plushCapy(kit, spec, x, y, z, scale = 1) {
+  const s = scale;
+  kit.ball(0.5 * s, x, y + 0.22 * s, z, spec.body, { sx: 1.15, sy: 0.72, sz: 1.45 });
+  kit.ball(0.28 * s, x, y + 0.18 * s, z + 0.08 * s, spec.belly, { sx: 0.9, sy: 0.55, sz: 1.1 });
+  kit.ball(0.28 * s, x, y + 0.36 * s, z + 0.28 * s, spec.body, { sx: 0.95, sy: 0.82, sz: 1.18 });
+  kit.ball(0.16 * s, x, y + 0.32 * s, z + 0.42 * s, "#5a3b2a", { sx: 1.05, sy: 0.7, sz: 0.55 });
+  for (const side of [-1, 1]) {
+    kit.ball(0.045 * s, x + side * 0.08 * s, y + 0.4 * s, z + 0.38 * s, PUP_EYE, { seg: 7 });
+    kit.ball(0.055 * s, x + side * 0.1 * s, y + 0.48 * s, z + 0.18 * s, "#6e4630", { seg: 7 });
+    kit.ball(0.08 * s, x + side * 0.14 * s, y + 0.08 * s, z + 0.16 * s, spec.body, { sy: 0.7, seg: 6 });
+    kit.ball(0.08 * s, x + side * 0.14 * s, y + 0.08 * s, z - 0.16 * s, spec.body, { sy: 0.7, seg: 6 });
+  }
 }
 
 function metalShelf(kit, x, z, w, d, levels) {
@@ -160,6 +249,9 @@ export function createCityStores(host, { household = null, shapes = null, player
   const cart = built[0].cart;
   const followers = save.followers.map((id, index) => spawnFollower(id, index));
   petLights(pets);
+  let previewNode = null;
+  let previewId = null;
+  const petUi = bindPetPicker();
 
   const places = [grocery, makeup, toys, pets].map((lot) => {
     const center = toCity(lot, 0, lot.d / 2);
@@ -234,19 +326,30 @@ export function createCityStores(host, { household = null, shapes = null, player
     const door = 1.7;
     const thick = 0.36;
     const wing = (w - door) / 2;
+    const mats = kit.mats;
+    const facade = lot.id === "toys" ? "wood" : lot.id === "makeup" ? "brick" : "plaster";
+    const mat = facade === "wood"
+      ? mats.wood(`store-${lot.id}`, colors.wall)
+      : facade === "brick"
+        ? mats.brick(`store-${lot.id}`, "#e39bb4", "#f8e6ee")
+        : mats.stone(`store-${lot.id}`, colors.wall, { grain: 0.05, blotch: 0.04, speck: 0.04, streaks: 0.02, seed: lot.id.length * 29 });
+    const wall = (bw, bh, bd, x, y, z) => kit.texBox(bw, bh, bd, x, y, z, mat, facade === "wood" ? 1.6 : 2.2, { hex: colors.wall });
     kit.box(w - 0.7, 0.05, d - 0.4, 0, 0.07, d / 2, colors.floor);
-    kit.box(thick, h, d, -w / 2, h / 2, d / 2, colors.wall);
-    kit.box(thick, h, d, w / 2, h / 2, d / 2, colors.wall);
-    kit.box(w, h, thick, 0, h / 2, d - thick / 2, colors.wall);
-    kit.box(wing, h, thick, -(door / 2 + wing / 2), h / 2, thick / 2, colors.wall);
-    kit.box(wing, h, thick, door / 2 + wing / 2, h / 2, thick / 2, colors.wall);
-    kit.box(door + 0.08, h - 2.5, thick, 0, 2.5 + (h - 2.5) / 2, thick / 2, colors.wall);
+    wall(thick, h, d, -w / 2, h / 2, d / 2);
+    wall(thick, h, d, w / 2, h / 2, d / 2);
+    wall(w, h, thick, 0, h / 2, d - thick / 2);
+    wall(wing, h, thick, -(door / 2 + wing / 2), h / 2, thick / 2);
+    wall(wing, h, thick, door / 2 + wing / 2, h / 2, thick / 2);
+    wall(door + 0.08, h - 2.5, thick, 0, 2.5 + (h - 2.5) / 2, thick / 2);
+    kit.box(wing - 0.08, 0.4, 0.16, -(door / 2 + wing / 2), 0.24, -0.02, colors.trim);
+    kit.box(wing - 0.08, 0.4, 0.16, door / 2 + wing / 2, 0.24, -0.02, colors.trim);
     kit.box(w + 0.5, 0.28, d + 0.4, 0, h + 0.12, d / 2, colors.trim);
-    kit.box(0.12, 2.45, 0.16, -door / 2, 1.22, -0.02, "#5a3b2a");
-    kit.box(0.12, 2.45, 0.16, door / 2, 1.22, -0.02, "#5a3b2a");
-    kit.box(door, 0.14, 0.18, 0, 2.48, -0.02, "#5a3b2a");
-    kit.box(door + 1.4, 0.08, 1.25, 0, 2.65, -0.65, colors.trim, { rx: -0.28 });
-    for (const x of [-w * 0.28, w * 0.28]) kit.box(1.8, 1.35, 0.08, x, 3.15, -0.02, colors.glass, { alpha: 0.55, glow: low ? 0 : 0.12 });
+    kit.box(w + 0.62, 0.12, d + 0.52, 0, h + 0.3, d / 2, "#ddd6cc");
+    shopEntry(kit, 0, -0.04, { frame: lot.id === "pets" ? "#1a1c1f" : "#5a3b2a", w: door, h: 2.45, leaf: colors.trim, glass: colors.glass, step: "#d5cdc0" });
+    shopAwning(kit, 0, 0, Math.min(w - 1.2, 6.4), colors.trim, { y: 2.72, depth: 1.2, stripes: 5 });
+    for (const x of [-w * 0.28, w * 0.28]) {
+      shopPane(kit, x, 1.68, -0.08, 2.35, 1.85, { frame: lot.id === "pets" ? "#1a1c1f" : "#3a3330", glass: colors.glass, inside: false, glow: low ? 0 : 0.12, sill: "#e4ddd2" });
+    }
     const put = (bw, bh, bd, lx, ly, lz) => {
       const p = toCity(lot, lx, lz);
       host.solid(bw, bh, bd, p.x, ly, p.z);
@@ -293,15 +396,18 @@ export function createCityStores(host, { household = null, shapes = null, player
     const rightX = w / 2 - rightW / 2;
     const fascia = h - 2.95;
 
+    const plaster = kit.mats.stone("grocery-plaster", wall, { grain: 0.05, blotch: 0.05, speck: 0.04, streaks: 0.03, seed: 63 });
+    const plasterSide = kit.mats.stone("grocery-salmon", salmon, { grain: 0.05, blotch: 0.05, speck: 0.04, streaks: 0.03, seed: 64 });
     kit.box(w - 0.8, 0.05, d - 0.45, 0, 0.08, d / 2, "#f7f1e6");
-    kit.box(thick, h, d, -w / 2, h / 2, d / 2, wall, { glow: 0.05 });
-    kit.box(thick, h, d, w / 2, h / 2, d / 2, salmon, { glow: 0.05 });
-    kit.box(w, h, thick, 0, h / 2, d - thick / 2, wall, { glow: 0.04 });
-    kit.box(w, fascia, thick, 0, 2.95 + fascia / 2, thick / 2, wall, { glow: 0.07 });
+    kit.texBox(thick, h, d, -w / 2, h / 2, d / 2, plaster, 2.3, { hex: wall });
+    kit.texBox(thick, h, d, w / 2, h / 2, d / 2, plasterSide, 2.3, { hex: salmon });
+    kit.texBox(w, h, thick, 0, h / 2, d - thick / 2, plaster, 2.3, { hex: wall });
+    kit.texBox(w, fascia, thick, 0, 2.95 + fascia / 2, thick / 2, plaster, 2.3, { hex: wall });
     kit.box(leftW, 0.42, thick, leftX, 0.21, thick / 2, base);
     kit.box(rightW, 0.42, thick, rightX, 0.21, thick / 2, base);
     kit.box(doorGap, 0.42, thick, doorX, 2.74, thick / 2, wall, { glow: 0.06 });
     kit.box(w + 0.55, 0.16, d + 0.5, 0, h + 0.1, d / 2, roof);
+    kit.box(w + 0.7, 0.12, d + 0.62, 0, h + 0.22, d / 2, "#dcc0b0");
     kit.box(w + 0.25, 0.34, 0.48, 0, h - 0.02, -0.05, trim);
     kit.box(0.26, h, 0.4, -w / 2, h / 2, -0.02, trim);
     kit.box(0.26, h, 0.4, w / 2, h / 2, -0.02, trim);
@@ -389,6 +495,7 @@ export function createCityStores(host, { household = null, shapes = null, player
     kit.box(0.08, h - 0.16, 0.1, x + 0.46, y, -0.05, frame);
     kit.box(0.7, 0.05, 0.06, x - 0.78, 1.05, -0.09, "#dfe6ec");
     kit.box(0.7, 0.05, 0.06, x + 0.78, 1.05, -0.09, "#dfe6ec");
+    kit.box(2.7, 0.08, 0.48, x, 0.05, -0.28, "#d5cdc0");
   }
 
   function cartCorral(kit, x, z) {
@@ -703,6 +810,17 @@ export function createCityStores(host, { household = null, shapes = null, player
     }
     spots.push({ kind: "buyPet", item: PETS[2], lx: 2.6, lz: 8.7 });
 
+    // Left aisle: fluffy kittens on a low bench, one of each type.
+    kit.box(2.4, 0.42, 0.7, -4.7, 0.28, 8.15, black);
+    kit.box(2.5, 0.05, 0.78, -4.7, 0.51, 8.15, wood);
+    block(2.4, 0.56, 0.7, -4.7, 0.28, 8.15);
+    plushKitten(kit, CATS[0], -5.4, 0.52, 8.15, 0.52);
+    plushKitten(kit, CATS[1], -4.7, 0.52, 8.15, 0.52);
+    plushKitten(kit, CATS[2], -4.0, 0.52, 8.15, 0.52);
+    spots.push({ kind: "buyPet", item: CATS[0], lx: -2.55, lz: 7.55 });
+    spots.push({ kind: "buyPet", item: CATS[1], lx: -2.55, lz: 8.15 });
+    spots.push({ kind: "buyPet", item: CATS[2], lx: -2.55, lz: 8.75 });
+
     // Supplies stay on a low bench at the back, off the aisle.
     kit.box(3.1, 0.7, 0.7, -4.7, 0.4, 10.55, black);
     kit.box(3.2, 0.06, 0.78, -4.7, 0.78, 10.55, wood);
@@ -717,6 +835,7 @@ export function createCityStores(host, { household = null, shapes = null, player
 
     const board = createSign(scene, kit.parent, t("store.petMenu"), 1.7, 1.05, "#1c2420", "#f4f1e4", low ? 0.05 : 0.28);
     board.place(-0.2, 2.55, 11.42, Math.PI);
+    spots.push({ kind: "choosePet", lx: -0.2, lz: 10.15 });
     return { spots, clerk: { x: 6.85, z: 5.2 } };
   }
 
@@ -785,10 +904,10 @@ export function createCityStores(host, { household = null, shapes = null, player
     const node = new TransformNode(`store-follow-${id}-${index}`, scene);
     node.parent = host.root;
     const kit = host.makeKit(node);
-    if (spec.simple) {
-      kit.ball(spec.id === "capybara" ? 0.55 : 0.42, 0, 0.28, 0, spec.body, spec.id === "capybara" ? { sy: 0.7 } : undefined);
-      kit.ball(0.24, 0, 0.52, 0.18, spec.belly);
-    } else plushPup(kit, spec, 0, 0.07, 0, spec.id === "puppy" ? 0.72 : 0.95);
+    if (isCatSpec(spec)) plushKitten(kit, spec, 0, 0.07, 0, 0.88);
+    else if (spec.id === "capybara") plushCapy(kit, spec, 0, 0.07, 0, 0.92);
+    else if (spec.simple) plushPup(kit, spec, 0, 0.07, 0, 0.88);
+    else plushPup(kit, spec, 0, 0.07, 0, spec.id === "puppy" ? 0.72 : 0.95);
     return { id, node, x: pets.cx + index * 0.4, z: pets.cz };
   }
 
@@ -884,6 +1003,7 @@ export function createCityStores(host, { household = null, shapes = null, player
       pet.node.position.set(host.at.x + pet.x, host.at.y + Math.sin(time * 8 + index) * 0.03, host.at.z + pet.z);
       pet.node.rotation.y = Math.atan2(goalX - pet.x, goalZ - pet.z);
     }
+    if (previewNode) previewNode.setEnabled(nearLot(pets, x, z) && Boolean(previewId));
     if (cam) {
       const flat = Math.hypot(lookDir.x, lookDir.z) || 1;
       clerks.update(dt, time, {
@@ -928,7 +1048,9 @@ export function createCityStores(host, { household = null, shapes = null, player
     else if (spot.kind === "buyLook") {
       const look = tried ?? LOOKS[0];
       setPrompt(t("prompt.storeBuy").replace("{item}", t(look.nameKey)).replace("{n}", String(look.price)), "hud.buy", true);
-    } else if (spot.kind === "buyPet" && save.followers.includes(spot.item.id)) {
+    } else if (spot.kind === "choosePet") {
+      setPrompt("prompt.storePets", "hud.buy");
+    } else if (spot.kind === "buyPet" && ownsShopPet(spot.item.id)) {
       setPrompt(t("store.petOwned").replace("{item}", t(spot.item.nameKey)), "hud.buy", true);
     } else if (spot.kind === "buyToy" || spot.kind === "buyPet" || spot.kind === "buySupply") {
       setPrompt(t("prompt.storeBuy").replace("{item}", t(spot.item.nameKey)).replace("{n}", String(spot.item.price)), "hud.buy", true);
@@ -1047,13 +1169,17 @@ export function createCityStores(host, { household = null, shapes = null, player
       homeKey = "";
       return { toast: t("store.placed").replace("{item}", t(toy.nameKey)) };
     }
+    if (job.kind === "choosePet") {
+      petUi.show();
+      return { toast: t("store.petPickNote") };
+    }
     if (job.kind === "buyPet") {
       const name = t(job.item.nameKey);
-      if (save.followers.includes(job.item.id)) return { toast: t("store.petOwned").replace("{item}", name) };
+      if (ownsShopPet(job.item.id)) return { toast: t("store.petOwned").replace("{item}", name) };
       if (!spendCoins(host.coins, job.item.price)) return { toast: t("store.broke") };
       onCoins?.();
       const joined = adopt(job.item.id);
-      const key = joined === "home" ? "store.boughtPet" : "store.petFollows";
+      const key = joined === "home" ? "store.boughtPet" : joined === "full" ? "store.petFull" : "store.petFollows";
       return { toast: t(key).replace("{item}", name) };
     }
     if (job.kind === "buySupply") {
@@ -1088,10 +1214,129 @@ export function createCityStores(host, { household = null, shapes = null, player
     cartGoods.length = 0;
   }
 
+  function ownsShopPet(id) {
+    if (save.followers.includes(id)) return true;
+    const mapped = lookFromShopId(id);
+    if (!mapped || !Array.isArray(household?.members)) return false;
+    return household.members.some((member) => member.kind === mapped.kind && (member.petLook ?? mapped.look) === mapped.look);
+  }
+
+  function showShopPreview(id) {
+    if (previewId === id && previewNode) {
+      previewNode.setEnabled(true);
+      return;
+    }
+    previewNode?.dispose();
+    previewId = id;
+    const spec = petById(id) ?? PETS[0];
+    previewNode = new TransformNode("store-pet-preview", scene);
+    previewNode.parent = host.root;
+    const at = toCity(pets, 0.15, 3.15);
+    previewNode.position.set(host.at.x + at.x, host.at.y, host.at.z + at.z);
+    previewNode.rotation.y = faceYaw(pets, false);
+    const kit = host.makeKit(previewNode);
+    if (isCatSpec(spec)) plushKitten(kit, spec, 0, 0.07, 0, 1.15);
+    else plushPup(kit, spec, 0, 0.07, 0, spec.id === "puppy" ? 0.95 : 1.2);
+  }
+
+  function bindPetPicker() {
+    let open = false;
+    let kind = "dog";
+    let lookId = "shiba";
+    const close = () => {
+      open = false;
+      sheet.root.hidden = true;
+    };
+    const sheet = makeSheet("city-pet-shop", { kickerKey: "store.petSign", titleKey: "store.petPick", t, onClose: close });
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = t("store.petPickNote");
+    const view = document.createElement("canvas");
+    view.className = "city-pet-pick-view";
+    view.width = 280;
+    view.height = 168;
+    view.setAttribute("role", "img");
+    const kinds = document.createElement("div");
+    kinds.className = "city-pet-pick-types";
+    const types = document.createElement("div");
+    types.className = "city-pet-pick-types";
+    const actions = document.createElement("div");
+    actions.className = "city-pet-pick-actions";
+    const status = document.createElement("p");
+    status.className = "note";
+    status.setAttribute("aria-live", "polite");
+    sheet.body.append(note, view, kinds, types, actions, status);
+    const paint = () => {
+      const shopId = shopPetId(kind, lookId);
+      const item = petById(shopId);
+      const spec = petLook(kind, lookId);
+      view.setAttribute("aria-label", t(spec.nameKey));
+      drawPetPreview(view, kind, lookId);
+      showShopPreview(shopId);
+      kinds.replaceChildren(
+        makeButton(t("store.petDogs"), kind === "dog" ? "is-use" : "", () => {
+          kind = "dog";
+          lookId = "shiba";
+          paint();
+        }),
+        makeButton(t("store.petCats"), kind === "cat" ? "is-use" : "", () => {
+          kind = "cat";
+          lookId = "grey";
+          paint();
+        }),
+      );
+      types.replaceChildren();
+      for (const look of kind === "dog" ? DOG_LOOKS : CAT_LOOKS) {
+        types.append(
+          makeButton(t(look.nameKey), lookId === look.id ? "is-use" : "", () => {
+            lookId = look.id;
+            paint();
+          }),
+        );
+      }
+      const owned = ownsShopPet(shopId);
+      actions.replaceChildren(
+        makeButton(t("store.petBuy").replace("{item}", t(item.nameKey)).replace("{n}", String(item.price)), "is-use", () => {
+          if (ownsShopPet(shopId)) {
+            status.textContent = t("store.petOwned").replace("{item}", t(item.nameKey));
+            return;
+          }
+          if (!spendCoins(host.coins, item.price)) {
+            status.textContent = t("store.broke");
+            return;
+          }
+          onCoins?.();
+          const joined = adopt(shopId);
+          status.textContent = t(joined === "home" ? "store.boughtPet" : joined === "full" ? "store.petFull" : "store.petFollows").replace("{item}", t(item.nameKey));
+          paint();
+        }, owned),
+      );
+    };
+    return {
+      get open() {
+        return open;
+      },
+      close,
+      show() {
+        open = true;
+        sheet.root.hidden = false;
+        status.textContent = "";
+        paint();
+        sheet.close.focus();
+      },
+      tick(showHud) {
+        if (!showHud && open) close();
+      },
+    };
+  }
+
   function adopt(kind) {
-    if (save.followers.includes(kind)) return "owned";
+    if (ownsShopPet(kind)) return "owned";
+    const mapped = lookFromShopId(kind);
     try {
-      if (typeof household?.canAdd === "function" && household.canAdd(kind) && typeof household.add === "function") {
+      if (mapped && typeof household?.canAdd === "function" && household.canAdd(mapped.kind) && typeof household.add === "function") {
+        if (household.add(mapped.kind, mapped.look) === "ok") return "home";
+      } else if (typeof household?.canAdd === "function" && household.canAdd(kind) && typeof household.add === "function") {
         if (household.add(kind) === "ok") return "home";
       }
     } catch {
@@ -1100,7 +1345,7 @@ export function createCityStores(host, { household = null, shapes = null, player
     save.followers.push(kind);
     followers.push(spawnFollower(kind, followers.length));
     writeSave(save);
-    return "follow";
+    return household?.members?.length >= 6 ? "full" : "follow";
   }
 
   function trunkSpot() {
@@ -1169,6 +1414,7 @@ export function createCityStores(host, { household = null, shapes = null, player
     mapPlaces() {
       return places;
     },
+    petUi,
   };
 }
 
@@ -1242,7 +1488,7 @@ function loadSave() {
       pantry: ids(data.pantry, new Set(FOODS.map((item) => item.id))),
       supplies: ids(data.supplies, new Set(SUPPLIES.map((item) => item.id))),
       placed: ids(data.placed, new Set(TOYS.map((item) => item.id))),
-      followers: ids(data.followers, new Set([...PETS, ...LEGACY_PETS].map((item) => item.id))),
+      followers: ids(data.followers, new Set([...SHOP_PETS, ...LEGACY_PETS].map((item) => item.id))),
       toy: TOYS.some((item) => item.id === data.toy) ? data.toy : null,
     };
   } catch {
